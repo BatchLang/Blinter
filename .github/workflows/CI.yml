@@ -295,7 +295,7 @@ jobs:
           persist-credentials: false
 
       - name: Submit dependency snapshot
-        uses: advanced-security/component-detection-dependency-submission-action@a02aeda7a175ad4dd38a13c4d3ff2df9da8f2cf0 # v0.2.0
+        uses: advanced-security/component-detection-dependency-submission-action@9887d3a4295305f4e7b03a1cfdb2099d44cadf52 # v0.2.1
         with:
           detectorArgs: Pip=EnableIfDefaultOff
 
