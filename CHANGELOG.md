@@ -4,6 +4,16 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ## [Unreleased]
 
+## [1.1.75] - 2026-12-04
+
+### Fixed
+
+- The Windows installer extracts the downloaded archive with `ZipFile.ExtractToDirectory`. `Expand-Archive -Force` fails on current GitHub-hosted Windows images because Windows PowerShell 5.1's Archive module calls an overload that .NET Framework does not provide
+
+### Changed
+
+- The MegaLinter install pin is 1.1.75
+
 ## [1.1.74] - 2026-11-15
 
 ### Fixed
@@ -836,6 +846,7 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 Older 1.0.x releases are available on the [GitHub Releases](https://github.com/BatchLang/Blinter/releases) page.
 
+[1.1.75]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.75
 [1.1.74]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.74
 [1.1.73]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.73
 [1.1.72]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.72

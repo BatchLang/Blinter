@@ -484,8 +484,20 @@ REM Write PowerShell script to expand the downloaded archive
 :write_expand_script
 (
 echo #Requires -Version 5.1
+echo # Expand-Archive -Force calls ZipFile.ExtractToDirectory with an overwrite flag.
+echo # Windows PowerShell 5.1 on current GitHub-hosted images loads an Archive module
+echo # that uses that overload, and .NET Framework does not provide it. The
+echo # two-argument method exists on .NET Framework and on modern .NET. An earlier
+echo # destination is removed first so a second extract does not stop on files
+echo # already present.
 echo try {
-echo     Expand-Archive -LiteralPath "$($env:BLINTER_TEMP).zip" -DestinationPath $env:BLINTER_TEMP -Force
+echo     Add-Type -AssemblyName System.IO.Compression.FileSystem
+echo     $archivePath = "$($env:BLINTER_TEMP).zip"
+echo     $destinationPath = $env:BLINTER_TEMP
+echo     if (Test-Path -LiteralPath $destinationPath^) {
+echo         Remove-Item -LiteralPath $destinationPath -Recurse -Force
+echo     }
+echo     [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $destinationPath^)
 echo     exit 0
 echo }
 echo catch {

@@ -435,6 +435,29 @@ Describe 'Expand-BlinterArchive.ps1' {
         (Get-Content -LiteralPath $extracted -Raw) | Should -Be 'blinter-payload'
     }
 
+    It 'replaces an existing destination directory' {
+        $payloadFile = Join-Path $TestDrive 'payload.txt'
+        Set-Content -LiteralPath $payloadFile -Value 'fresh-payload' -NoNewline
+        $tempStem = Join-Path $TestDrive 'blinter-replace'
+        Compress-Archive -LiteralPath $payloadFile -DestinationPath "$tempStem.zip" -Force
+
+        $staleFile = Join-Path $tempStem 'stale.txt'
+        New-Item -ItemType Directory -Path $tempStem | Out-Null
+        Set-Content -LiteralPath $staleFile -Value 'stale' -NoNewline
+
+        $env:BLINTER_TEMP = $tempStem
+        try {
+            & (Join-Path $script:InstallerPsRoot 'Expand-BlinterArchive.ps1')
+        } finally {
+            Remove-Item Env:BLINTER_TEMP -ErrorAction SilentlyContinue
+        }
+        $LASTEXITCODE | Should -Be 0
+        Test-Path -LiteralPath $staleFile | Should -BeFalse
+        $extracted = Join-Path $tempStem 'payload.txt'
+        Test-Path -LiteralPath $extracted | Should -BeTrue
+        (Get-Content -LiteralPath $extracted -Raw) | Should -Be 'fresh-payload'
+    }
+
     It 'exits 1 when the archive is missing' {
         $env:BLINTER_TEMP = Join-Path $TestDrive 'missing-archive'
         try {
