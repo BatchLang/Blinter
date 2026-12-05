@@ -151,6 +151,7 @@ CHECKOUT_ONLY_TEST_MODULES = frozenset(
         "test_installer_script_parity.py",
         "test_megalinter_plugin.py",
         "test_publish_github_release.py",
+        "test_publish_winget.py",
         "test_release_tooling.py",
         "test_unix_installer_scripts.py",
         "test_verify.py",

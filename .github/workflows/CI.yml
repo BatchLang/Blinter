@@ -504,6 +504,47 @@ jobs:
           NOTES_FILE: ${{ steps.release_notes.outputs.path }}
         run: python scripts/publish_github_release.py
 
+  publish-winget:
+    name: Submit to winget-pkgs
+    # A release created with GITHUB_TOKEN cannot start a release-triggered
+    # workflow, so this job follows create-release directly. Set the repository
+    # variable WINGET_PUBLISH_ENABLED to true after the first manifest is
+    # merged; `wingetcreate update` needs an existing package. A failure here
+    # must not fail the release, and nothing depends on this job.
+    needs: [check-version, create-release]
+    if: >-
+      needs.check-version.outputs.should_release == 'true'
+      && vars.WINGET_PUBLISH_ENABLED == 'true'
+    runs-on: windows-latest
+    continue-on-error: true
+    environment:
+      name: winget
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          python-version: "3.14"
+          enable-cache: false
+          activate-environment: true
+
+      - name: Install the .NET runtime that wingetcreate needs
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Submit the release to winget-pkgs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN }}
+        run: python scripts/publish_winget.py
+
   publish-pypi:
     name: Publish wheels to PyPI
     needs: [check-version, build-wheels, build-windows, build-unix]

@@ -4,6 +4,11 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/publish_winget.py` and a `publish-winget` CI job submit each new release to `microsoft/winget-pkgs` with a pinned, hash-verified `wingetcreate`. The job runs only when the repository variable `WINGET_PUBLISH_ENABLED` is `true` and cannot fail the release
+- The winget submission skips a version that already has a manifest or an open pull request, and it answers the Microsoft CLA bot when the bot asks the token owner to sign
+
 ## [1.1.75] - 2026-12-04
 
 ### Fixed

@@ -422,7 +422,7 @@ class TestPublishGithubRelease:
         """The release job invokes the script instead of an inline shell step."""
         workflow = _WORKFLOW.read_text(encoding="utf-8")
         job = workflow.split("  create-release:", maxsplit=1)[1].split(
-            "  publish-pypi:",
+            "  publish-winget:",
             maxsplit=1,
         )[0]
         assert "python scripts/publish_github_release.py" in job

@@ -222,4 +222,33 @@ Both scripts stay compatible with Bash 3.2, the version macOS ships.
 The `chmod` stand-in rejects options after the mode, as macOS does.
 `scripts/test_install_scripts.sh` installs and uninstalls the real latest release, and the `quality-unix` CI job runs it on Linux and macOS, x64 and arm64.
 
+### winget
+
+`BatchLang.Blinter` in `microsoft/winget-pkgs` points at the two Windows zips.
+Each installer node is `InstallerType: zip` with `NestedInstallerType: portable`, `RelativeFilePath: Blinter-vVERSION-Windows-<arch>\blinter.exe` and `PortableCommandAlias: blinter`.
+winget places the exe under `%LOCALAPPDATA%\Microsoft\WinGet\Packages` and links `blinter` into its `Links` folder on `PATH`.
+
+The first version is submitted by hand with `wingetcreate new <x64-zip-url> <arm64-zip-url>`, because `wingetcreate update` needs an existing package.
+A volunteer moderator must approve that pull request, and new packages are reviewed oldest first, so it can wait weeks or months.
+Releases made in the meantime are not submitted: while the package is missing and its first pull request is open, the job logs a warning and skips.
+After that pull request merges, set the repository variable `WINGET_PUBLISH_ENABLED` to `true` and document `winget install BatchLang.Blinter` in the README install and uninstall sections.
+Run `VERSION=<version> python scripts/publish_winget.py` once by hand to add any release the first pull request did not cover.
+
+`scripts/publish_winget.py` runs in the `publish-winget` job of `CI.yml`, after `create-release`. A release created with `GITHUB_TOKEN` cannot start a separate release-triggered workflow, so the job is part of the same pipeline. It:
+
+- skips a version that already has a manifest in winget-pkgs or an open pull request, because a rebuilt release asset (`confirm_release`) has a different hash
+- fails when the package is missing and no pull request for it is open, since the first submission must be made by hand
+- after submitting, polls the pull request for up to 30 minutes until the `license/cla` status succeeds, and replies `@microsoft-github-policy-service agree` as soon as the Microsoft CLA bot asks the token owner to sign. A signature covers every later pull request from the same account, so the status normally passes at once and the poll ends
+- downloads the pinned `wingetcreate` release with `gh` and checks its SHA-256 before running it
+- runs `wingetcreate update BatchLang.Blinter` with both zips and an `|x64` or `|arm64` override on each URL. `wingetcreate` finds the versioned `blinter.exe` folder in the new zip by file name
+- reads the token from `WINGET_CREATE_GITHUB_TOKEN`, never from an argument, since `--token` can reach logs
+
+The token is a classic personal access token with the `public_repo` scope (fine-grained tokens are not supported).
+It is stored as the `WINGET_CREATE_GITHUB_TOKEN` secret of the `winget` GitHub environment.
+The job has `continue-on-error: true`, and nothing depends on it, so a winget failure cannot fail the release.
+`uv run python scripts/publish_winget.py --dry-run --out <dir>` writes the updated manifests without submitting them.
+
+winget-pkgs rejects a package that any of its validation scans flags, and the executable is unsigned (see above).
+An antivirus false positive therefore blocks acceptance until it is cleared with the vendor.
+
 People who already have Python can keep using the PyPI wheel.
