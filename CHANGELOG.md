@@ -4,10 +4,18 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ## [Unreleased]
 
+## [1.1.76] - 2026-12-05
+
 ### Added
 
 - `scripts/publish_winget.py` and a `publish-winget` CI job submit each new release to `microsoft/winget-pkgs` with a pinned, hash-verified `wingetcreate`. The job runs only when the repository variable `WINGET_PUBLISH_ENABLED` is `true` and cannot fail the release
 - The winget submission skips a version that already has a manifest or an open pull request, and it answers the Microsoft CLA bot when the bot asks the token owner to sign
+- `CODE_OF_CONDUCT.md` adopts the Contributor Covenant
+
+### Changed
+
+- The standalone executable build installs Nuitka 4.4
+- The MegaLinter install pin is 1.1.76
 
 ## [1.1.75] - 2026-12-04
 
