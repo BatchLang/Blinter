@@ -38,7 +38,7 @@ Exit code 1 (any Error or Security finding with the default `fail_on = security`
 
 Blinter writes SARIF 2.1.0 when MegaLinter's SARIF reporter is on. Error and Security map to `error`, Warning maps to `warning`, and Style and Performance map to `note`.
 
-In SARIF mode Blinter writes the report to a file and prints nothing to stdout, so MegaLinter's error and warning counts from the text output are empty. Pass or fail then comes from the exit code alone, which follows the `--fail-on` threshold described in the [README](https://github.com/BatchLang/Blinter/blob/main/README.md#megalinter).
+In SARIF mode Blinter writes the report to a file and prints nothing to stdout, so MegaLinter's error and warning counts from the text output are empty. Pass or fail then comes from the exit code alone, which follows the `--fail-on` threshold described in [Continuous integration](/ci).
 
 ```yaml
 SARIF_REPORTER: true

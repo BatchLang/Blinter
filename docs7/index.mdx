@@ -42,10 +42,24 @@ description: "A linter for Windows batch files (.bat and .cmd): static analysis 
 - **Process Management Best Practices**: Timeout command usage, process verification, and restart patterns
 - **Security Patterns**: User input validation, temporary file security, and self-modification detection
 
+## Install
+
+```bash
+pip install Blinter
+```
+
+[Installation](/installation) also covers uv, standalone executables for Windows, Linux, and macOS, and uninstalling. [Usage](/usage) covers the command line, `blinter.ini`, inline suppressions, baselines, and the Python API.
+
 ## Explore the documentation
 
-- [Installation](https://github.com/BatchLang/Blinter#installation) — pip, uv, standalone executables and installers.
+- [Installation](/installation) — pip, uv, standalone executables and installers.
+- [Usage](/usage) — commands, configuration, suppressions, baselines, and the Python API.
+- [Continuous integration](/ci) — exit codes and a GitHub Actions example.
 - [Batch Language Reference](/batch-language-reference) — the sources of truth behind the checker pipeline.
 - [Batch File Linter Requirements](/batch-file-linter-requirements) — the full rule catalog with examples.
 - [Architecture](/architecture) — module map, SSOT split and the pipeline.
 - [MegaLinter](/megalinter) — run Blinter as a MegaLinter external plugin.
+
+## License
+
+GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later). See [COPYING](https://github.com/BatchLang/Blinter/blob/main/COPYING).

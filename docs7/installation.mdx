@@ -1,0 +1,97 @@
+---
+title: "Installation"
+description: "Install Blinter with pip, uv, or a standalone executable, and uninstall it."
+---
+
+Blinter runs on Linux, macOS, and Windows. Use pip or uv when you already have Python. Use the standalone executable when you do not.
+
+## Prerequisites
+
+- **Python 3.11-3.15** for the pip or uv install
+- **Windows (x64 or ARM64), Linux (glibc 2.39+), or macOS 15+ (arm64 or x64)** for the standalone executable
+
+## pip
+
+```bash
+pip install Blinter
+```
+
+## uv
+
+```bash
+uv tool install Blinter
+```
+
+Run it once without installing:
+
+```bash
+uvx blinter
+```
+
+## Standalone executable
+
+The one-line installer downloads the latest build for your machine, checks its SHA-256 digest, and puts `blinter` on your `PATH`. Run it again to update. It does not update on its own.
+
+### Windows
+
+Run this from `cmd.exe`. PowerShell 5.1 aliases `curl` to `Invoke-WebRequest` and does not accept `&&`.
+
+```cmd
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd && (call install_blinter.cmd || cd .) && del install_blinter.cmd
+```
+
+PowerShell:
+
+```powershell
+curl.exe -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd; cmd /c "call install_blinter.cmd & del install_blinter.cmd"
+```
+
+This installs `blinter.exe` for your PC's architecture to `%LOCALAPPDATA%\Programs\Blinter\bin` and adds it to your user `PATH`. Restart your terminal or IDE after installation for `PATH` changes to take effect.
+
+To choose the build yourself, add `x64` or `arm64` after `call install_blinter.cmd`. `arm64` is refused on a PC that is not ARM64. On ARM64, `x64` still installs and runs through emulation, but `arm64` is the native build and the default.
+
+### Linux and macOS
+
+```bash
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.sh -o install_blinter.sh && bash install_blinter.sh; rm -f install_blinter.sh
+```
+
+The installer picks the build that matches your machine. To choose one yourself, add `x64` or `arm64` after `bash install_blinter.sh`. It refuses a build that cannot run on your machine. On Apple Silicon, `x64` still installs and runs through Rosetta, but `arm64` is the native build and the default. On Linux there is no x64 emulation, so ARM Linux always gets `arm64`.
+
+This installs `blinter` to `~/.local/share/blinter/bin` (or `$XDG_DATA_HOME/blinter/bin`) and adds a marked block to `~/.profile` and your existing `~/.bashrc`, `~/.zshrc`, and `~/.bash_profile` (plus `~/.zshrc` on macOS) so the folder is on your `PATH`. Open a new terminal afterwards. fish does not read those files, so add the folder with `fish_add_path`. The script must run as a normal user, not root. Linux needs glibc 2.39 or newer.
+
+### Manual download
+
+Download a release archive from [GitHub Releases](https://github.com/BatchLang/Blinter/releases) when you cannot run the installer. `SHA256SUMS` on the same release lists the SHA-256 digest of each archive. The one-line installers are preferred: they keep `blinter` on your `PATH` without manual setup.
+
+- Windows: `Blinter-v1.x.x-Windows-x64.zip` or `Blinter-v1.x.x-Windows-arm64.zip`. The executable is `Blinter-v1.x.x-Windows-x64\blinter.exe` or `Blinter-v1.x.x-Windows-arm64\blinter.exe`.
+- Linux: `Blinter-v1.x.x-Linux-x64.tar.gz` or `Blinter-v1.x.x-Linux-arm64.tar.gz`. These need glibc 2.39 or newer (Ubuntu 24.04 and newer). Extract with `tar -xzf` and run `blinter` from the folder inside the archive.
+- macOS: `Blinter-v1.x.x-macOS-arm64.tar.gz` or `Blinter-v1.x.x-macOS-x64.tar.gz`. The binary is not notarized. If Gatekeeper blocks it, run `xattr -d com.apple.quarantine blinter` in the extracted folder.
+
+Some antivirus software may flag the standalone executable as a false positive. The executable is the open-source project packaged with Nuitka. If a scanner flags it, use the pip installation.
+
+## Uninstall
+
+**Standalone executable on Windows.** This removes whichever build is installed, x64 or ARM64:
+
+```cmd
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/uninstall_blinter.cmd -o uninstall_blinter.cmd && (call uninstall_blinter.cmd || cd .) && del uninstall_blinter.cmd
+```
+
+**Standalone executable on Linux and macOS.** This removes the install and the Blinter block from your shell startup files, leaving every other line unchanged:
+
+```bash
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/uninstall_blinter.sh -o uninstall_blinter.sh && bash uninstall_blinter.sh; rm -f uninstall_blinter.sh
+```
+
+**pip:**
+
+```bash
+pip uninstall Blinter
+```
+
+**uv:**
+
+```bash
+uv tool uninstall Blinter
+```

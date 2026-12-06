@@ -1,0 +1,49 @@
+---
+title: "Continuous integration"
+description: "Fail a pipeline on Blinter findings, and what each exit code means."
+---
+
+The default failure threshold is Security. Error and Security findings make the process exit 1. Warning, Performance, and Style findings do not. `--fail-on` or `fail_on` in `blinter.ini` changes that threshold. `none` never fails because of findings. The command line and the configuration file are documented on the [usage](/usage) page.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | No findings at or above the failure threshold, and every discovered primary file was processed |
+| 1 | A finding at or above the failure threshold, a stale baseline entry, a CLI or path error, no processable files, any skipped primary target, or every discovered file failed to read |
+| 2 | Unexpected internal error |
+
+The threshold is a ranking, not a set. From most to least severe it is Error, Security, Warning, Performance, Style. `--fail-on error` fails only on Error findings and ignores Security findings.
+
+Only the files you pass, or discover in a directory, decide the exit code. With `--follow-calls`, findings in called scripts are still reported in the text, JSON, and SARIF output, but they never change the exit code.
+
+With the default text output, a run where every file fails to read exits 1 without writing a JSON or SARIF document. Use `--format json` or `--format sarif` when a pipeline needs a report even for failed runs. A SARIF report from a run that skipped files records them as error notifications and sets `executionSuccessful` to false.
+
+Stale baseline entries exit 1 but are not part of the SARIF output. Read them from the text or JSON report.
+
+## GitHub Actions
+
+```yaml
+- name: Lint Batch Files
+  run: |
+    python -c "
+    from blinter import lint_batch_file
+    from blinter import RuleSeverity
+    import sys
+    issues = lint_batch_file('deploy.bat')
+    fatal = [i for i in issues if i.rule.severity in (RuleSeverity.ERROR, RuleSeverity.SECURITY)]
+    if fatal:
+        print(f'Found {len(fatal)} critical issues (errors or security)!')
+        sys.exit(1)
+    print(f'Batch file passed with {len(issues)} total issues')
+    "
+```
+
+For SARIF upload, run Blinter from the repository root so paths are relative to that directory:
+
+```yaml
+- name: Lint batch files
+  run: python -m blinter . --format sarif --output results.sarif
+```
+
+[MegaLinter](/megalinter) can run the same checker as an external plugin. In SARIF mode the plugin's pass or fail comes from this exit code, because Blinter writes the report to a file and prints nothing to stdout.

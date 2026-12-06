@@ -4,6 +4,10 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ## [Unreleased]
 
+### Added
+
+- The Docs7 site includes installation, usage, and continuous-integration pages taken from the README
+
 ## [1.1.76] - 2026-12-05
 
 ### Added

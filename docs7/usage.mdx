@@ -1,0 +1,267 @@
+---
+title: "Usage"
+description: "Lint batch files from the command line, blinter.ini, inline comments, a baseline file, or Python."
+---
+
+After [installation](/installation), `blinter` and `python -m blinter` take the same arguments. A path is a `.bat` or `.cmd` file, or a directory of them.
+
+## Basic usage
+
+```bash
+# Analyze a single batch file
+blinter script.bat
+
+# Analyze all batch files in a directory (recursive)
+blinter /path/to/batch/files
+
+# Analyze batch files in directory only (non-recursive)
+blinter /path/to/batch/files --no-recursive
+
+# Analyze with summary
+blinter script.bat --summary
+
+# Analyze script and scripts it calls with shared variable context
+blinter script.bat --follow-calls
+
+# Analyze with custom maximum line length
+blinter script.bat --max-line-length 120
+
+# Create configuration file
+blinter --create-config
+
+# Ignore configuration file
+blinter script.bat --no-config
+
+# Get help
+blinter --help
+
+# Get version
+blinter --version
+```
+
+`python -m blinter` accepts the same flags. A manual archive is `Blinter-v1.x.x-Windows-x64\blinter.exe`, `Blinter-v1.x.x-Windows-arm64\blinter.exe`, or the `blinter` binary inside the Linux or macOS archive. Add that folder to `PATH`, or run the binary by path.
+
+## Command line options
+
+- `<path>`: Path to a batch file (`.bat` or `.cmd`) or a directory containing batch files
+- `--summary`: Display summary statistics of issues found
+- `--max-line-length <n>`: Set maximum line length for S011 and S020 rules (default: 100)
+- `--no-recursive`: When processing directories, only analyze files in the specified directory (not subdirectories)
+- `--follow-calls`: Automatically analyze scripts called by CALL statements and merge their variable context. Variables defined in called scripts, including transitively called scripts within depth and file limits, are recognized as defined in the calling script. Recognition is position-aware: only after the CALL statement. This removes false positive undefined-variable errors for configuration scripts. Each script's CALL list is walked once, including when scripts call each other in a cycle
+- `--fail-on <level>`: Exit 1 when a finding is at or above this severity. Levels, from least to most severe: `style`, `performance`, `warning`, `security`, `error`. `none` never fails because of findings. The default is `security`, so Error and Security findings are fatal. `error` fails on fewer findings and ignores Security findings. This flag overrides `fail_on` in `blinter.ini`
+- `--baseline <path>`: Accept findings recorded in a JSON file. A new finding still follows `--fail-on`. A recorded finding that no longer matches exits 1
+- `--update-baseline`: Rewrite the `--baseline` file from the current findings. Requires `--baseline`. Entries for files that were not part of this run are kept
+- `--config <path>`: Load settings from a custom configuration file instead of `blinter.ini` in the current directory
+- `--no-config`: Do not use `blinter.ini` even if it exists
+- `--create-config`: Create a default `blinter.ini` and exit
+- `--create-config --force`: Overwrite an existing `blinter.ini` when creating the default configuration
+- `--output <path>`: Write a structured report to the given file path. The file is JSON unless `--format sarif` is also set. Human-readable output stays on stdout unless `--format` is set
+- `--format json`: Suppress human-readable stdout and emit JSON (to stdout, or only to `--output` when both flags are used)
+- `--format sarif`: Suppress human-readable stdout and emit [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/sarif-v2.1.0-os.html) (to stdout, or only to `--output` when both flags are used). Paths are relative to the working directory, so run Blinter from the repository root when uploading to GitHub
+- `--verbose`: Show detailed debug logging on stderr (DEBUG level)
+- `--quiet`: Suppress non-error logging output (ERROR level only)
+- `--help`: Show help menu and rule categories
+- `--version`: Display version information
+
+Command line options override configuration file settings. Blinter looks for `blinter.ini` in the current directory.
+
+## Configuration file
+
+| Section | Setting | Description | Default |
+| --- | --- | --- | --- |
+| `[general]` | `recursive` | Search subdirectories when analyzing folders | `true` |
+| `[general]` | `show_summary` | Display summary statistics after analysis | `false` |
+| `[general]` | `max_line_length` | Maximum line length for S011 and S020 rules | `100` |
+| `[general]` | `max_scan_files` | Maximum batch files to scan in a directory | `1000` |
+| `[general]` | `follow_calls` | Analyze scripts called by CALL statements with shared variable context | `false` |
+| `[general]` | `min_severity` | Minimum severity level to report. `error` keeps both Error and Security findings | None (all) |
+| `[general]` | `fail_on` | Lowest severity that makes the process exit 1 (`style`, `performance`, `warning`, `security`, `error`, or `none`) | `security` |
+| `[rules]` | `enabled_rules` | Comma-separated list of rules to enable exclusively | None (all enabled) |
+| `[rules]` | `disabled_rules` | Comma-separated list of rules to disable | None |
+
+When both `enabled_rules` and `disabled_rules` are set, a rule must appear in `enabled_rules` to run. `disabled_rules` then removes matches from that allowlist.
+
+`max_line_length` in `blinter.ini` controls style rules S011 and S020 (default `100`). A line longer than 10,000 characters is reported as E048 and skipped so the rest of the file is still linted. A line longer than 1,000,000 characters is rejected before linting.
+
+```bash
+# Use config file settings
+blinter myscript.bat
+
+# Override config to show summary
+blinter myscript.bat --summary
+
+# Analyze script and scripts it calls with shared variable context
+blinter myscript.bat --follow-calls
+
+# Override config with custom line length
+blinter myscript.bat --max-line-length 100
+
+# Ignore config file completely
+blinter myscript.bat --no-config
+
+# Write JSON report to a file (human-readable output unchanged)
+blinter myscript.bat --output report.json
+
+# Machine-readable JSON on stdout only
+blinter myscript.bat --format json
+
+# JSON file only, no human-readable stdout
+blinter project/scripts --output results.json --format json
+
+# SARIF 2.1.0 on stdout (GitHub Code Scanning upload)
+blinter myscript.bat --format sarif
+
+# SARIF file only, no human-readable stdout
+blinter project/scripts --output results.sarif --format sarif
+```
+
+## Inline suppression comments
+
+Suppress a finding from the batch file itself.
+
+Suppress the next line:
+
+```batch
+REM LINT:IGNORE E009
+ECHO '' .... Represents a " character
+```
+
+Suppress the current line:
+
+```batch
+REM LINT:IGNORE-LINE S013
+```
+
+Suppress several rules:
+
+```batch
+REM LINT:IGNORE E009, W011, S004
+ECHO Unmatched quotes "
+```
+
+Suppress every rule on the next line:
+
+```batch
+REM LINT:IGNORE
+ECHO This next line is ignored for all rules
+```
+
+A suppression can also sit after `&` on the same physical line:
+
+```batch
+copy a b & REM LINT:IGNORE-LINE
+```
+
+Supported formats:
+
+- `REM LINT:IGNORE <code>` suppresses specific rules on the next line
+- `REM LINT:IGNORE` suppresses all rules on the next line
+- `REM LINT:IGNORE-LINE <code>` suppresses specific rules on the same line
+- `REM LINT:IGNORE-LINE` suppresses all rules on the same line
+- `:: LINT:IGNORE <code>` is the same directive with the other comment syntax
+
+The directive and its rule codes match case-insensitively in ASCII only. `lınt:ıgnore` and `ſEC008` are not a directive or a rule code, so they suppress nothing.
+
+Put `<code>` in the forms above as one or more rule codes. Use a suppression for a false positive that cannot be fixed, an intentional deviation, help text, or a temporary ignore during development.
+
+## Baseline file
+
+`--baseline` records findings a project accepts without editing the script. Each finding has its own entry, matched on the rule code, the file path relative to the baseline file, and the trimmed text of the line. Line numbers are not part of the match, so inserting a line elsewhere does not invalidate an entry. Two identical lines need two entries.
+
+```bash
+blinter scripts --baseline blinter-baseline.json
+blinter scripts --baseline blinter-baseline.json --update-baseline
+```
+
+```json
+[
+  {"code": "SEC009", "file": "scripts/update.bat", "text": "powershell -NoProfile -ExecutionPolicy Bypass ^"}
+]
+```
+
+Paths use POSIX separators and are relative to the directory that contains the baseline file, so the same file works on Windows and on POSIX. `--update-baseline` rewrites the file from the current findings and keeps entries for files that were not scanned. A new finding exits 1 only when its severity is at or above `--fail-on` (or `fail_on`). A stale entry, one that no longer matches any finding in a file that was scanned, always exits 1.
+
+The JSON report adds `summary.baselined_issues` and `stale_baseline_entries`. Text output lists stale entries. SARIF lists the new findings. A stale entry still exits 1. Exit codes are on the [CI](/ci) page.
+
+## Python API
+
+The public API is the top-level `blinter` package:
+
+```python
+from blinter import (
+    BlinterConfig,
+    RuleSeverity,
+    lint_batch_file,
+    load_config,
+)
+
+issues = lint_batch_file("script.bat")
+for issue in issues:
+    print(f"Line {issue.line_number}: {issue.rule.name} ({issue.rule.code})")
+
+config = BlinterConfig(
+    max_line_length=80,
+    disabled_rules={"S007", "S011"},
+    min_severity=RuleSeverity.WARNING,
+)
+issues = lint_batch_file("script.bat", config=config)
+
+for issue in issues:
+    print(f"Line {issue.line_number}: {issue.rule.name}")
+    print(f"  {issue.rule.explanation}")
+    print(f"  Fix: {issue.rule.recommendation}")
+
+from concurrent.futures import ThreadPoolExecutor
+
+files = ["script1.bat", "script2.cmd", "script3.bat"]
+with ThreadPoolExecutor(max_workers=4) as executor:
+    results = list(executor.map(lint_batch_file, files))
+```
+
+`lint_batch_file` is safe to call from several threads.
+
+### BlinterConfig
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `recursive` | `bool` | `True` | Search subdirectories when linting a folder |
+| `show_summary` | `bool` | `False` | Show summary statistics in CLI output |
+| `max_line_length` | `int` | `100` | Maximum line length for S011 and S020 rules |
+| `max_scan_files` | `int` | `1000` | Maximum batch files to scan in a directory |
+| `follow_calls` | `bool` | `False` | Lint scripts referenced by `CALL` statements |
+| `scan_root` | `str` or `None` | `None` | Root path for `--follow-calls` containment. The CLI sets this |
+| `enabled_rules` | `set[str]` | empty | If non-empty, only these rule codes run |
+| `disabled_rules` | `set[str]` | empty | Rule codes to skip |
+| `min_severity` | `RuleSeverity` or `None` | `None` | Minimum severity to report. Set from `blinter.ini`. There is no dedicated CLI flag |
+| `fail_on` | `RuleSeverity` or `None` | `RuleSeverity.SECURITY` | Lowest severity that makes the CLI exit 1. `None` (`fail_on = none`) reports findings without failing |
+
+## Supported files
+
+- `.bat` files
+- `.cmd` files (preferred for modern Windows)
+- Unicode filenames
+- Large files, with a warning above 10MB and a hard reject above 50MB
+
+## Directories
+
+Blinter walks a directory for `.bat` and `.cmd` files.
+
+- Recursive analysis is the default
+- `--no-recursive` stays in the directory you named
+- Each file is reported, then a combined summary when `--summary` is set
+- A file that cannot be read does not stop the rest of the directory
+
+```cmd
+blinter ./my-batch-scripts
+blinter . --no-recursive
+blinter ./scripts --summary
+```
+
+From a manual archive, run the binary by path. The folder name matches the archive:
+
+```cmd
+Blinter-v1.x.x-Windows-x64\blinter.exe ./my-batch-scripts
+Blinter-v1.x.x-Windows-arm64\blinter.exe ./my-batch-scripts
+./Blinter-v1.x.x-Linux-x64/blinter ./my-batch-scripts
+./Blinter-v1.x.x-macOS-arm64/blinter ./my-batch-scripts
+```
