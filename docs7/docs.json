@@ -1,0 +1,50 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Blinter",
+  "colors": {
+    "primary": "#0078D4",
+    "light": "#0078D4",
+    "dark": "#3B9EFF"
+  },
+  "logo": {
+    "light": "/images/logo.png",
+    "dark": "/images/logo.png"
+  },
+  "favicon": "/images/logo.png",
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get started",
+        "pages": [
+          "index"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          "batch-language-reference",
+          "batch-file-linter-requirements"
+        ]
+      },
+      {
+        "group": "Guides",
+        "pages": [
+          "architecture",
+          "megalinter"
+        ]
+      }
+    ]
+  },
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/BatchLang/Blinter"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/BatchLang/Blinter"
+    }
+  }
+}
