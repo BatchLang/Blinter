@@ -37,6 +37,11 @@ _SCRIPT_LANGUAGE_PATTERNS: Dict[str, List[str]] = {
 # Keep an open block alive. Never used to start a new block, so batch
 # ``if exist`` / ``for %i`` still terminate other script types.
 _SCRIPT_CONTINUATION_PATTERNS: Dict[str, List[str]] = {
+    "powershell": [
+        r"^\s*\)",
+        r"^\s*\}",
+        r"^\s*#",
+    ],
     "jscript": [
         r"^\s*if\s*\(",
         r"^\s*for\s*\(",
@@ -46,6 +51,8 @@ _SCRIPT_CONTINUATION_PATTERNS: Dict[str, List[str]] = {
         r"^\s*for\s*\(",
     ],
 }
+
+_ECHO_COMMAND_RE = re.compile(r"^@?echo(?:\s|\()", re.IGNORECASE)
 
 
 def _empty_block_states() -> Dict[str, bool]:
@@ -87,6 +94,9 @@ def _is_batch_code_line(
     """
     Check if a line looks like batch code rather than embedded script.
 
+    ``echo`` and ``echo(`` payloads stay batch even when the text mentions a
+    cmdlet such as ``Set-Acl``.
+
     Args:
         line: The full line to check
         stripped: The stripped version of the line
@@ -95,6 +105,8 @@ def _is_batch_code_line(
     Returns:
         True if the line appears to be batch code
     """
+    if _ECHO_COMMAND_RE.match(stripped):
+        return True
     for pattern in BATCH_INDICATORS:
         if re.match(pattern, stripped, re.IGNORECASE):
             if active_script_type is not None:
@@ -220,6 +232,29 @@ class ScriptProcessingContext:
     skip_lines: Set[int]
 
 
+def _matches_batch_indicator(stripped: str) -> bool:
+    """Return True when ``stripped`` begins with a batch command keyword."""
+    for pattern in BATCH_INDICATORS:
+        if re.match(pattern, stripped, re.IGNORECASE):
+            return True
+    return False
+
+
+def _should_not_start_script(ctx: ScriptProcessingContext) -> bool:
+    """Return True when this line must not be treated as embedded script.
+
+    Echo payloads stay batch. Before a block is open, a batch ``if``/``set``/``for``
+    does not open one, except PowerShell ``if (-not``.
+    """
+    if _ECHO_COMMAND_RE.match(ctx.stripped):
+        return True
+    if any(ctx.block_states.values()):
+        return False
+    if re.search(r"if\s*\(\s*-not\b", ctx.stripped, re.IGNORECASE):
+        return False
+    return _matches_batch_indicator(ctx.stripped)
+
+
 def _process_script_blocks(
     ctx: ScriptProcessingContext,
 ) -> Tuple[Dict[str, bool], int, bool]:
@@ -241,6 +276,9 @@ def _process_script_blocks(
     # that starts with WScript.Echo(...) keeps if ( / for ( continuation.
     if script_patterns["vbscript"] and script_patterns["jscript"]:
         script_patterns["vbscript"] = False
+    if _should_not_start_script(ctx):
+        for script_type in script_patterns:
+            script_patterns[script_type] = False
 
     # Handle block starts for each script type
     for script_type, is_script_line in script_patterns.items():

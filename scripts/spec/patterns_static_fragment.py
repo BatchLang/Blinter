@@ -24,6 +24,8 @@ _COMPILED_DELAYED_VAR = re.compile(r"![^!]+!")
 
 POWERSHELL_PATTERNS: List[str] = [
     r"\$\w+\s*=",
+    r"\$\w+:\w+",
+    r"if\s*\(\s*-not\b",
     r"\$\w+\.\w+",
     r"\[.*::\w+\]",
     r"-match\s+",

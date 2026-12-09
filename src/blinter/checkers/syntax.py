@@ -1416,6 +1416,8 @@ def _is_legitimate_quote_pattern(stripped: str) -> bool:
         re.search(r'\s+""\s+[^\s]', stripped) is not None,
         # Empty argument, including find /v "" inside a FOR /F ('...') command
         re.search(r'(?:^|[\s=])""(?:$|[\s\')|&<>])', stripped) is not None,
+        # cmd /c ""program" args" is the documented way to quote the /c command
+        re.search(r'(?:^|\s)/c\s+""[^"]*"', stripped, re.IGNORECASE) is not None,
     ]
 
     return any(legitimate_patterns)

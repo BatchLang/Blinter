@@ -170,11 +170,12 @@ def _append_global_checks(  # pylint: disable=too-many-arguments,too-many-positi
     run_style: bool,
     run_security: bool,
     run_performance: bool,
+    skip_lines: Optional[Set[int]] = None,
 ) -> None:
     """Run enabled global checker groups across the full script."""
     if run_errors:
         issues.extend(_check_undefined_variables(lines, set_vars, called_scripts_vars))
-        issues.extend(_check_nested_paren_mismatch(lines))
+        issues.extend(_check_nested_paren_mismatch(lines, skip_lines))
         issues.extend(_check_advanced_vars(lines))
 
     if run_warnings:
@@ -268,6 +269,7 @@ def _process_file_checks(  # pylint: disable=too-many-arguments,too-many-positio
         run_style=run_style,
         run_security=run_security,
         run_performance=run_performance,
+        skip_lines=skip_lines,
     )
 
     if run_security:

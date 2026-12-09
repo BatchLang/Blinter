@@ -33,12 +33,40 @@ def _in_order(*parts: str) -> str:
     return r"\A" + "".join(f"(?>.*?(?:{part}))" for part in parts)
 
 
+_SC_MUTATION_RE = re.compile(
+    r"(?<![\w.])sc\s+(?:create|config|delete|start|stop|pause|"
+    r"continue|failure|privs|sdset)\b",
+    re.IGNORECASE,
+)
+_NET_ACCOUNT_FLAGS = (
+    r"(?:.*\s/(?:add|delete|active|comment|fullname|homedir|"
+    r"passwordchg|passwordreq|times|workstations|expires)\b"
+    r"|\s+\S+\s+\S+)"
+)
+_NET_USER_MUTATION_RE = re.compile(
+    r"(?<![\w.])net\s+user\b" + _NET_ACCOUNT_FLAGS,
+    re.IGNORECASE,
+)
+_NET_LOCALGROUP_MUTATION_RE = re.compile(
+    r"(?<![\w.])net\s+localgroup\b" + _NET_ACCOUNT_FLAGS,
+    re.IGNORECASE,
+)
+_NET_SERVICE_RE = re.compile(
+    r"(?<![\w.])net\s+(?:start|stop)\s+\S",
+    re.IGNORECASE,
+)
 _ADMIN_COMMAND_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\breg\s+add\s+hklm\b", re.IGNORECASE), "reg add hklm"),
     (re.compile(r"\breg\s+delete\s+hklm\b", re.IGNORECASE), "reg delete hklm"),
-    (re.compile(r"\bsc\b", re.IGNORECASE), "sc"),
+    (_SC_MUTATION_RE, "sc"),
+    (_NET_USER_MUTATION_RE, "net user"),
+    (_NET_LOCALGROUP_MUTATION_RE, "net localgroup"),
+    (_NET_SERVICE_RE, "net start"),
 )
-_EXECUTION_POLICY_BYPASS_PATTERN = _in_order("powershell", r"-executionpolicy\s+bypass")
+_EXECUTION_POLICY_BYPASS_PATTERN = _in_order(
+    r"pwsh|powershell",
+    r"-(?:ep|executionpolicy)\s+(?:bypass|unrestricted)\b",
+)
 _HOSTS_REDIRECT_PATTERNS: tuple[str, ...] = (
     _in_order(">>", "hosts"),
     _in_order("echo", ">>", "drivers", "etc", "hosts"),
@@ -52,10 +80,6 @@ _HARDCODED_TEMP_PATH_PATTERNS: tuple[str, ...] = (
     r"C:\temp",
     r"C:\tmp",
     r"/tmp",
-)
-_NET_PRIVILEGE_CHECK_PATTERNS: tuple[str, ...] = (
-    r"net\s+session\s*>",  # net session redirected (used for checking)
-    r"net\s+session\s*$",  # net session at end of line (used for checking)
 )
 _COMPOUND_SET_SPLIT = re.compile(r"&\s+set\s+", re.IGNORECASE)
 _STRING_REPLACE_ONLY = re.compile(
@@ -251,20 +275,6 @@ def _check_privilege_security(
                     f"Command '{command_name}' may require administrator privileges",
                 )
             break
-
-    # Check for net commands that aren't privilege checks
-    # Use word boundary to match "net" as a command, not as part of words like "internet"
-    if re.search(r"(?<![\w.])net\s+", stripped, re.IGNORECASE):
-        is_privilege_check = any(
-            re.search(pattern, stripped.lower())
-            for pattern in _NET_PRIVILEGE_CHECK_PATTERNS
-        )
-        if not is_privilege_check and not _should_skip_sec005(lines, line_num):
-            _append_sec005_issue(
-                issues,
-                line_num,
-                "NET command may require administrator privileges",
-            )
 
     return issues
 

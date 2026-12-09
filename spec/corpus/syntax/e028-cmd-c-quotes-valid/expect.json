@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "cmd /c with a doubled opening quote is a quoted command (E028 negative)",
+  "lines": {},
+  "must_not": [
+    "E028"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

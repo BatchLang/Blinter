@@ -28,6 +28,8 @@ _FOR_LOOP_VAR_RE = re.compile(r"%%([a-zA-Z])", re.IGNORECASE)
 _FOR_BODY_VAR_RE = re.compile(r"%%([a-zA-Z])")
 _SKIP_VARIABLE_RE = re.compile(r"(?:%[^%]+%|![^!]+!)")
 _INNER_FOR_F_RE = re.compile(r"\bfor\s+/f\b", re.IGNORECASE)
+_SET_A_COMMAND_RE = re.compile(r"^\s*set\s+/a\s+(.*)$", re.IGNORECASE)
+_SET_A_QUOTE_SPECIALS = frozenset("^&|<>")
 
 
 def _is_valid_for_f_skip_value(skip_value: str) -> bool:
@@ -776,23 +778,44 @@ def _check_string_operation_syntax(stripped: str, line_number: int) -> List[Lint
     return issues
 
 
+def _unquoted_set_a_has_special(expression: str) -> bool:
+    """Return True when ``^&|<>`` appear outside double quotes.
+
+    Parentheses are SET /A grouping. A double quote that does not wrap the
+    character leaves it exposed to cmd.exe's escape and separator parsing.
+    """
+    in_quotes = False
+    for char in expression:
+        if char == '"':
+            in_quotes = not in_quotes
+            continue
+        if not in_quotes and char in _SET_A_QUOTE_SPECIALS:
+            return True
+    return False
+
+
 def _check_set_a_quoting(stripped: str, line_number: int) -> List[LintIssue]:
     """Check SET /A syntax (E023)."""
-    issues: List[LintIssue] = []
-
-    if re.match(r"\s*set\s+/a\s+", stripped, re.IGNORECASE):
-        # Check for special characters that need quoting
-        if any(char in stripped for char in "^&|<>()"):
-            if not ('"' in stripped or "'" in stripped):
-                issues.append(
-                    LintIssue(
-                        line_number=line_number,
-                        rule=RULES["E023"],
-                        context="SET /A with special characters should be quoted",
-                    )
-                )
-
-    return issues
+    match = _SET_A_COMMAND_RE.match(stripped)
+    if match is None:
+        return []
+    tail = str(match.group(1) or "")
+    if tail.lstrip().startswith('"'):
+        return []
+    if not _unquoted_set_a_has_special(tail):
+        return []
+    logger.debug(
+        "E023 unquoted SET /A special on line %d: %s",
+        line_number,
+        stripped,
+    )
+    return [
+        LintIssue(
+            line_number=line_number,
+            rule=RULES["E023"],
+            context="SET /A with special characters should be quoted",
+        )
+    ]
 
 
 def _check_advanced_vars(lines: List[str]) -> List[LintIssue]:

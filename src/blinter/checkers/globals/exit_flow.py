@@ -323,13 +323,22 @@ def _can_execution_reach_eof(
     return state.reachable
 
 
-def _check_nested_paren_mismatch(lines: List[str]) -> List[LintIssue]:
-    """Check for mismatched IF/FOR parenthesis blocks (E001)."""
+def _check_nested_paren_mismatch(
+    lines: List[str],
+    skip_lines: Optional[Set[int]] = None,
+) -> List[LintIssue]:
+    """Check for mismatched IF/FOR parenthesis blocks (E001).
+
+    Lines in ``skip_lines`` are embedded script, not batch parentheses.
+    """
     issues: List[LintIssue] = []
     depth = 0
     last_open_line = 0
+    ignored = skip_lines or set()
 
     for i, delta in enumerate(_paren_depth_deltas(lines), start=1):
+        if i in ignored:
+            continue
         previous_depth = depth
         depth += delta
         if depth > previous_depth:

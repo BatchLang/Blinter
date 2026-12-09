@@ -333,6 +333,13 @@ def _record_suppression(
         target,
         line_number,
     )
+    existing = suppressions.get(target)
+    if existing is not None and not existing:
+        logger.debug(
+            "Line %d already suppresses every rule; keeping that suppression",
+            target,
+        )
+        return
     suppressions.setdefault(target, set()).update(codes)
 
 

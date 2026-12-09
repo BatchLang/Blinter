@@ -821,7 +821,7 @@ def _is_safe_ctx_for_privilege(line: str) -> bool:
     wrapped in an IF DEFINED conditional.
 
     For example:
-    - IF DEFINED @DLETTER NET USE %@DLETTER% /D /Y  <- Still needs admin rights
+    - IF DEFINED NAME NET USER guest secret /ADD  <- Still needs admin rights
     - IF DEFINED @MSSHUTDOWN echo Variable defined   <- Truly safe (just echo)
     - IF DEFINED @MORECMDS ECHO Other NET USER Options <- Truly safe (just echo)
     - IF DEFINED *SERVICE_SC (                         <- Truly safe (just variable check)
@@ -849,7 +849,7 @@ def _is_safe_ctx_for_privilege(line: str) -> bool:
     # Pattern: IF [/I] [NOT] [DEFINED] <condition> ECHO <text>
     # Examples:
     #   IF DEFINED @VAR ECHO text with NET USER <- ECHO is the command (SAFE)
-    #   IF DEFINED @VAR NET USE <- NET USE is the command (NOT SAFE)
+    #   IF DEFINED @VAR NET USER guest secret /ADD <- the command (NOT SAFE)
     if_match = re.match(
         r"^@?if\s+(?:/i\s+)?(?:not\s+)?(?:defined\s+\S+\s+)?(.+)", stripped
     )

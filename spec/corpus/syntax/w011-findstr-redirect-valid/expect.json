@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "ASCII findstr redirected to nul is not a Unicode finding (W011 negative)",
+  "lines": {},
+  "must_not": [
+    "W011"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

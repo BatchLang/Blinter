@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "echo of the text set /p is not a prompt (SEC001 negative)",
+  "lines": {},
+  "must_not": [
+    "SEC001"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

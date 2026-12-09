@@ -8,20 +8,31 @@ from blinter.rules.helpers import strip_percent_expansions
 from blinter.rules.registry import RULES
 
 
+def _span_contains(match: re.Match[str] | None, caret_pos: int) -> bool:
+    """Return True when ``caret_pos`` falls inside the match's first group."""
+    if match is None:
+        return False
+    return match.start(1) <= caret_pos < match.end(1)
+
+
+def _caret_inside_for_command(stripped: str, caret_pos: int) -> bool:
+    """True when the caret is inside a FOR /F command string that needs one caret."""
+    if not re.search(r"\bfor\s+", stripped, re.IGNORECASE):
+        return False
+    quoted = re.search(r"\bin\s*\('([^']*)'\)", stripped, re.IGNORECASE)
+    if _span_contains(quoted, caret_pos):
+        return True
+    if "usebackq" not in stripped.lower():
+        return False
+    ticked = re.search(r"\bin\s*\(`([^`]*)`\)", stripped, re.IGNORECASE)
+    return _span_contains(ticked, caret_pos)
+
+
 def _should_flag_caret_escape(stripped: str, caret_pos: int, line: str = "") -> bool:
     """Check if a caret escape sequence should be flagged as improper."""
-    # Check if this is within a FOR loop command string (within single quotes)
-    # In FOR loops, command strings like 'command 2^>nul ^| filter' use single caret correctly
-    if re.search(r"\bfor\s+", stripped, re.IGNORECASE):
-        # Find all single-quoted strings in FOR commands
-        # Look for patterns like FOR ... IN ('...') where carets inside quotes are valid
-        for_match = re.search(r"\bin\s*\('([^']*)'\)", stripped, re.IGNORECASE)
-        if for_match:
-            # Check if the caret is within the quoted string
-            quote_start = for_match.start(1)
-            quote_end = for_match.end(1)
-            if quote_start <= caret_pos < quote_end:
-                return False
+    # 'command 2^>nul' and usebackq `command 2^>nul` use one caret correctly.
+    if _caret_inside_for_command(stripped, caret_pos):
+        return False
 
     # Check if this is an ECHO statement (likely ASCII art)
     if re.match(r"echo\s+", stripped, re.IGNORECASE):

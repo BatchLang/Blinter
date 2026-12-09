@@ -78,7 +78,7 @@ Options:
   --summary           Show a summary section with total errors and most common error.
   --severity          Deprecated; has no effect. Use min_severity in blinter.ini instead.
   --config <path>     Path to blinter.ini configuration file (default: blinter.ini).
-  --max-line-length <n>  Set maximum line length for S011 and S020 rules (default: 100).
+  --max-line-length <n>  Set maximum line length for S011 and S020 rules (default: 100, maximum: 10000).
   --no-recursive      When processing directories, don't search subdirectories (default: recursive).
   --fail-on <level>   Exit 1 when an issue is at or above this severity.
                      Levels, most to least severe: error, security (default),

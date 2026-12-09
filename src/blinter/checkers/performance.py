@@ -165,6 +165,17 @@ def _check_redundant_disable_delay(
     return issues
 
 
+_SETLOCAL_STATE_RE = re.compile(
+    r"\b(?:enableextensions|disableextensions)\b",
+    re.IGNORECASE,
+)
+
+
+def _setlocal_sets_interpreter_state(line: str) -> bool:
+    """Return True when SETLOCAL turns command extensions on or off."""
+    return _SETLOCAL_STATE_RE.search(line) is not None
+
+
 def _check_performance_issues(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     _lines: List[str],
     line_num: int,
@@ -178,8 +189,13 @@ def _check_performance_issues(  # pylint: disable=too-many-arguments,too-many-po
     issues: List[LintIssue] = []
     stripped = line.strip()
 
-    # P003: Unnecessary SETLOCAL
-    if _is_setlocal_command(line) and not has_set_commands:
+    # P003: bare SETLOCAL with no SET. EnableExtensions still changes
+    # cmd.exe when the script never assigns a variable.
+    if (
+        _is_setlocal_command(line)
+        and not has_set_commands
+        and not _setlocal_sets_interpreter_state(line)
+    ):
         issues.append(
             LintIssue(
                 line_number=line_num,

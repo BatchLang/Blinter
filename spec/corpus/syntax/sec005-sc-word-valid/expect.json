@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "sc as a search argument is not the service controller (SEC005 negative)",
+  "lines": {},
+  "must_not": [
+    "SEC005"
+  ],
+  "oracle": "skip",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

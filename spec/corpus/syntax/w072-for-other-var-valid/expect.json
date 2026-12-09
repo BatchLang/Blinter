@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "The script name uses a different loop letter, and %%n0 is the loop value (W072 negative)",
+  "lines": {},
+  "must_not": [
+    "W072"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -18,6 +18,7 @@ from blinter.parsing.context import (
     _is_caret_escaped,
     _is_comment_line,
     _is_echo_statement,
+    _split_command_separators,
     _split_pipe_stages,
     _split_tokens,
     _split_unquoted,
@@ -25,6 +26,7 @@ from blinter.parsing.context import (
 from blinter.parsing.structure import (
     _delayed_expansion_active_at_line,
     _paren_depth_before_line,
+    _paren_depth_deltas,
 )
 from blinter.rules.registry import RULES
 
@@ -132,7 +134,9 @@ _EXTENDED_RULES = {
     "W069": RULES["W069"],
     "W070": RULES["W070"],
     "W071": RULES["W071"],
+    "W072": RULES["W072"],
     "E048": RULES["E048"],
+    "E049": RULES["E049"],
 }
 _SPECIALS_IN_FOR_F = frozenset("&<>|")
 
@@ -187,6 +191,47 @@ def check_extended_syntax_line(
     issues.extend(_check_e046_malformed_redir(stripped, line_num))
     issues.extend(_check_e047_for_f_unescaped(stripped, line_num))
     issues.extend(_check_e047_echo_parens(stripped, line_num, lines))
+    issues.extend(_check_e049_trailing_bang(line, line_num, lines))
+    return issues
+
+
+_TRAILING_BANG_CLOSER_RE = re.compile(r"![^!]+!$")
+_FOR_LOOP_VAR_RE = re.compile(
+    r"\bfor\b(?:\s+/[a-z]\b)?(?:\s+\"[^\"]*\")?\s+%%([a-z])\b",
+    re.IGNORECASE,
+)
+_CONFUSED_PARAM_RE = re.compile(r"(?<!%)%~n0\b", re.IGNORECASE)
+
+
+def _literal_trailing_bang(value: str) -> bool:
+    """Return True when a SET value ends in a literal delayed-expansion bang."""
+    text = value.strip()
+    if text.endswith('"'):
+        text = text[:-1]
+    if not text.endswith("!"):
+        return False
+    if len(text) >= 2 and text[-2] == "^":
+        return False
+    return _TRAILING_BANG_CLOSER_RE.search(text) is None
+
+
+def _check_e049_trailing_bang(
+    line: str, line_num: int, lines: Optional[List[str]]
+) -> List[LintIssue]:
+    """E049: a SET value ending in ! is stripped while delayed expansion is on."""
+    if lines is None or not _delayed_expansion_active_at_line(lines, line_num):
+        return []
+    issues: List[LintIssue] = []
+    for kind, _name, value in _set_commands_on_line(line):
+        if kind != "plain" or not _literal_trailing_bang(value):
+            continue
+        issues.append(
+            _issue(
+                line_num,
+                "E049",
+                "SET value ends with ! and delayed expansion will discard it",
+            )
+        )
     return issues
 
 
@@ -493,6 +538,33 @@ def check_extended_warning_line(
     return issues
 
 
+def _check_w072_for_param_zero(lines: List[str]) -> List[LintIssue]:
+    """W072: inside FOR %%n, %~n0 is argument 0, not the loop variable."""
+    issues: List[LintIssue] = []
+    depth = 0
+    active: List[tuple[int, str]] = []
+    deltas = _paren_depth_deltas(lines)
+    for index, line in enumerate(lines):
+        before = depth
+        for match in _FOR_LOOP_VAR_RE.finditer(line):
+            active.append((before, str(match.group(1)).lower()))
+        stripped = line.strip()
+        if stripped and not _is_comment_line(stripped):
+            inside_n = any(var == "n" for _open_depth, var in active)
+            if inside_n and _CONFUSED_PARAM_RE.search(line):
+                issues.append(
+                    _issue(
+                        index + 1,
+                        "W072",
+                        "Inside FOR %%n, %~n0 is the script name (argument 0), "
+                        "not the loop variable",
+                    )
+                )
+        depth = before + deltas[index]
+        active = [(open_depth, var) for open_depth, var in active if depth > open_depth]
+    return issues
+
+
 def check_extended_warning_file(
     lines: List[str], file_path: str = ""
 ) -> List[LintIssue]:
@@ -500,6 +572,7 @@ def check_extended_warning_file(
     del file_path
     issues = _check_w068_block_percent(lines)
     issues.extend(_check_w071_block_pseudo(lines))
+    issues.extend(_check_w072_for_param_zero(lines))
     return issues
 
 
@@ -990,20 +1063,113 @@ def _is_defined_check_only(text: str, name: str) -> bool:
     return False
 
 
-def check_sec001_same_line(stripped: str, line_num: int) -> Optional[LintIssue]:
-    """SEC001 when SET /P and an unquoted use share the same line (e.g. ``&&``)."""
-    match = _SET_P_NAME_RE.search(stripped)
+_SET_COMMAND_RE = re.compile(
+    r'^set(?:\s+/([a-zA-Z]))?\s+"?([A-Za-z_][\w]*)\s*=(.*)$',
+    re.IGNORECASE,
+)
+
+
+def _parse_set_command(segment: str) -> Optional[tuple[str, str, str]]:
+    """Return ``(kind, name, value)`` when ``segment`` is a SET command.
+
+    ``kind`` is ``p`` for ``SET /P``, ``a`` for ``SET /A``, or ``plain``.
+    """
+    body = segment.strip().lstrip("@").strip()
+    match = _SET_COMMAND_RE.match(body)
     if match is None:
         return None
-    name = _regex_group(match)
-    after = stripped[match.end() :]
-    if not _var_used_unquoted(after, name):
+    switch = _regex_group(match, 1).lower()
+    if switch not in ("", "a", "p"):
         return None
-    return _issue(
-        line_num,
-        "SEC001",
-        f"SET /P {name} is used unquoted on the same line and can inject commands",
-    )
+    kind = "plain" if switch == "" else switch
+    return kind, _regex_group(match, 2), _regex_group(match, 3)
+
+
+def _value_expands_name(name: str, value: str) -> bool:
+    """True when the new SET value still contains the previous user text."""
+    if re.search(rf"%{re.escape(name)}%", value, re.IGNORECASE):
+        return True
+    return re.search(rf"!{re.escape(name)}!", value, re.IGNORECASE) is not None
+
+
+def _set_commands_on_line(line: str) -> List[tuple[str, str, str]]:
+    """SET commands the line actually runs, in order, ignoring ECHO text."""
+    body = _command_body(line)
+    if not body:
+        return []
+    commands: List[tuple[str, str, str]] = []
+    for part in _split_command_separators(body):
+        for segment in _command_segments(part):
+            parsed = _parse_set_command(segment)
+            if parsed is not None:
+                commands.append(parsed)
+    return commands
+
+
+def check_sec001_same_line(stripped: str, line_num: int) -> Optional[LintIssue]:
+    """SEC001 when SET /P and an unquoted use share the same line (e.g. ``&&``)."""
+    prompted = {
+        name.lower()
+        for kind, name, _value in _set_commands_on_line(stripped)
+        if kind == "p"
+    }
+    if not prompted:
+        return None
+    for match in _SET_P_NAME_RE.finditer(stripped):
+        name = _regex_group(match)
+        if name.lower() not in prompted:
+            continue
+        after = stripped[match.end() :]
+        if not _var_used_unquoted(after, name):
+            continue
+        return _issue(
+            line_num,
+            "SEC001",
+            f"SET /P {name} is used unquoted on the same line and can inject commands",
+        )
+    return None
+
+
+def _sec001_apply_set_command(
+    pending: Dict[str, int],
+    line_num: int,
+    kind: str,
+    name: str,
+    value: str,
+) -> None:
+    """Track a real ``SET /P`` name, or drop it after a later literal SET."""
+    key = name.lower()
+    if kind == "p":
+        pending[key] = line_num
+        logger.debug("SEC001 tracking SET /P %s from line %d", key, line_num)
+        return
+    if _value_expands_name(name, value):
+        logger.debug("SEC001 keeping %s; later SET still expands it", key)
+        return
+    if pending.pop(key, None) is not None:
+        logger.debug("SEC001 dropped %s after a later SET on line %d", key, line_num)
+
+
+def _sec001_uses_on_part(
+    issues: List[LintIssue],
+    pending: Dict[str, int],
+    prompted_here: Set[str],
+    line_num: int,
+    part: str,
+) -> None:
+    """Report unquoted uses of SET /P names that were prompted on an earlier line."""
+    for name in list(pending):
+        if name in prompted_here or _is_defined_check_only(part, name):
+            continue
+        if not _var_used_unquoted(part, name):
+            continue
+        issues.append(
+            _issue(
+                line_num,
+                "SEC001",
+                f"SET /P {name} is later used unquoted and can inject commands",
+            )
+        )
 
 
 def check_sec001_setp_dataflow(lines: List[str]) -> List[LintIssue]:
@@ -1014,24 +1180,16 @@ def check_sec001_setp_dataflow(lines: List[str]) -> List[LintIssue]:
         stripped = line.strip()
         if not stripped or _is_comment_line(stripped):
             continue
-        setp_match = _SET_P_NAME_RE.search(stripped)
-        for match in _SET_P_NAME_RE.finditer(stripped):
-            pending[_regex_group(match).lower()] = line_num
-        for name in list(pending):
-            if _is_defined_check_only(stripped, name):
-                continue
-            if setp_match is not None:
-                after = stripped[setp_match.end() :]
-                if _var_used_unquoted(after, name):
-                    continue
-            if setp_match is None and _var_used_unquoted(stripped, name):
-                issues.append(
-                    _issue(
-                        line_num,
-                        "SEC001",
-                        f"SET /P {name} is later used unquoted and can inject commands",
-                    )
-                )
+        body = _command_body(stripped)
+        if not body:
+            continue
+        prompted_here: Set[str] = set()
+        for part in _split_command_separators(body):
+            for kind, name, value in _set_commands_on_line(part):
+                if kind == "p":
+                    prompted_here.add(name.lower())
+                _sec001_apply_set_command(pending, line_num, kind, name, value)
+            _sec001_uses_on_part(issues, pending, prompted_here, line_num, part)
     return issues
 
 

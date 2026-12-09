@@ -1,0 +1,19 @@
+{
+  "config": {},
+  "description": "Inside FOR %%n, %~n0 is argument 0 (W072)",
+  "lines": {
+    "2": [
+      "W072"
+    ],
+    "4": [
+      "W072"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "W072"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

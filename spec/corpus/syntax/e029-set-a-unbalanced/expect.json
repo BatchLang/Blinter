@@ -3,14 +3,14 @@
   "description": "e029 set a unbalanced",
   "lines": {
     "2": [
-      "E023",
       "E029",
       "W001"
     ]
   },
-  "must_not": [],
+  "must_not": [
+    "E023"
+  ],
   "rules": [
-    "E023",
     "E029",
     "W001"
   ],

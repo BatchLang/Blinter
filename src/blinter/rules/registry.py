@@ -169,8 +169,8 @@ RULES: Dict[str, Rule] = {
         code="E023",
         name="Missing quotes in SET /A with special characters",
         severity=RuleSeverity.ERROR,
-        explanation="Special characters in SET /A expressions need quoting to prevent parsing errors",
-        recommendation='Quote expressions with special chars: SET /A "result=5^2" not SET /A result=5^2',
+        explanation="Caret, ampersand, pipe, and redirection characters in a SET /A expression are parsed by cmd.exe before the arithmetic unless that expression is inside double quotes. Balanced parentheses are grouping and do not need quotes.",
+        recommendation='Quote expressions that contain ^ & | < or >: SET /A "result=5^2". SET /A x=(1+2) is valid without quotes.',
     ),
     "E024": Rule(
         code="E024",
@@ -339,6 +339,13 @@ RULES: Dict[str, Rule] = {
         severity=RuleSeverity.ERROR,
         explanation="cmd.exe rejects lines longer than about 8191 characters. Blinter reports a line over 10000 characters as an error and skips that line so the rest of the file is still linted",
         recommendation="Split the line with a caret continuation or move the text into a called script",
+    ),
+    "E049": Rule(
+        code="E049",
+        name="SET value ends with an exclamation mark",
+        severity=RuleSeverity.ERROR,
+        explanation="With delayed expansion enabled, cmd.exe treats a trailing ! on a SET value as the start of a variable name and discards it when the name never closes",
+        recommendation="Escape a literal exclamation mark as ^! or assign the value before enabling delayed expansion",
     ),
     # Performance Level Rules (P001-P999)
     "P001": Rule(
@@ -746,7 +753,7 @@ RULES: Dict[str, Rule] = {
         code="SEC005",
         name="Missing privilege check",
         severity=RuleSeverity.SECURITY,
-        explanation="Operations requiring admin rights should check for proper privileges",
+        explanation="Account changes (NET USER, NET LOCALGROUP), NET START/STOP of a service, and service changes (SC) need an administrator check first. NET USE, NET VIEW, and SC QUERY do not.",
         recommendation="Use NET SESSION >nul 2>&1 to check for administrator privileges",
     ),
     "SEC006": Rule(
@@ -774,8 +781,8 @@ RULES: Dict[str, Rule] = {
         code="SEC009",
         name="PowerShell execution policy bypass",
         severity=RuleSeverity.SECURITY,
-        explanation="Bypassing PowerShell execution policy can allow malicious scripts to run",
-        recommendation="Avoid using -ExecutionPolicy Bypass unless absolutely necessary",
+        explanation="Bypass and Unrestricted, including the -ep short flag and pwsh, turn off PowerShell's execution policy. RemoteSigned and Restricted do not.",
+        recommendation="Avoid -ExecutionPolicy Bypass and Unrestricted unless the script must run unsigned code",
     ),
     "SEC010": Rule(
         code="SEC010",
@@ -1365,6 +1372,13 @@ RULES: Dict[str, Rule] = {
         severity=RuleSeverity.WARNING,
         explanation="cmd.exe expands %errorlevel%, %random%, %time%, and %date% once when it parses a parenthesized block, so later commands in that block do not update them",
         recommendation="Use !errorlevel!, !random!, !time!, or !date! with SETLOCAL EnableDelayedExpansion, or test IF ERRORLEVEL outside the block",
+    ),
+    "W072": Rule(
+        code="W072",
+        name="Argument 0 inside FOR %%n",
+        severity=RuleSeverity.WARNING,
+        explanation="Inside FOR %%n, %~n0 is argument 0 (the script name), not the loop variable with a trailing 0. %%n0 is the loop value followed by 0",
+        recommendation="Use %%n0 when the loop value should be followed by 0. Use %~n0 for the script name only when the loop variable is a different letter",
     ),
 }
 

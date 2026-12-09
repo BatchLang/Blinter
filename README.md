@@ -21,7 +21,7 @@
 ## Features ✨
 
 ### 🔍 **Rule Categories**
-- **Built-in Rules** -- the registry currently ships **193** rules across 5 severity levels (see `blinter.rules.registry.RULE_COUNT`)
+- **Built-in Rules** -- the registry currently ships **195** rules across 5 severity levels (see `blinter.rules.registry.RULE_COUNT`)
 - **Error Level (E001-E999)**: Critical syntax errors that prevent execution
 - **Warning Level (W001-W999)**: Potential runtime issues and bad practices
 - **Style Level (S001-S999)**: Code formatting and readability improvements
@@ -235,7 +235,7 @@ blinter script.bat --no-config
 
 - `<path>`: Path to a batch file (`.bat` or `.cmd`) OR directory containing batch files
 - `--summary`: Display summary statistics of issues found
-- `--max-line-length <n>`: Set maximum line length for S011 and S020 rules (default: 100)
+- `--max-line-length <n>`: Set maximum line length for S011 and S020 rules (default: 100, maximum: 10000)
 - `--no-recursive`: When processing directories, only analyze files in the specified directory (not subdirectories)
 - `--follow-calls`: Automatically analyze scripts called by CALL statements and merge their variable context.
   When enabled, variables defined in called scripts (including transitively called scripts within depth and file limits) are recognized as "defined" in the calling script (position-aware: only after the CALL statement).
@@ -488,6 +488,8 @@ Blinter-v1.x.x-Windows-arm64\blinter.exe ./my-batch-scripts
 
 ```yaml
 # Example GitHub Actions workflow
+- name: Install Blinter
+  run: pip install Blinter
 - name: Lint Batch Files
   run: |
     python -c "

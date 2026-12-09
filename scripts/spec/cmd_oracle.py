@@ -212,6 +212,8 @@ _UNSAFE_CHECKS: tuple[Callable[[str, Path], str | None], ...] = (
     _regex_reason(r"\btaskkill\b", "taskkill"),
     _del_unsafe,
     _regex_reason(r"\brmdir\b", "rmdir"),
+    _regex_reason(r"\brd\b", "rd"),
+    _regex_reason(r"\berase\b", "erase"),
     _reg_unsafe,
     _wmic_unsafe,
     _regex_reason(r"\bshutdown\b", "shutdown"),

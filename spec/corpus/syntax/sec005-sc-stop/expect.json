@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "sc stop changes a service (SEC005)",
+  "lines": {},
+  "must_not": [],
+  "oracle": "skip",
+  "rules": [
+    "SEC005"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

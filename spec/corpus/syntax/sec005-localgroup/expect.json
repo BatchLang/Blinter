@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "net localgroup /add changes an account (SEC005)",
+  "lines": {},
+  "must_not": [],
+  "oracle": "skip",
+  "rules": [
+    "SEC005"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -68,7 +68,7 @@ uv run python scripts/verify.py --fix
 
 CI runs the same gate with `python scripts/verify.py --skip-pytest` on Ubuntu, and `python scripts/verify.py --windows-only` on Windows. pytest itself runs in a separate OS and Python matrix job (see `.github/workflows/CI.yml`). `--skip-pytest` skips only pytest.
 
-`--windows-only` runs the cmd.exe oracle, `scripts/verify_ps/Install-VerifyModules.ps1` (which can install modules from PSGallery), PSScriptAnalyzer, Pester, and the install-script lint, including `scripts/test_install_scripts.ps1`. The `quality-unix` job runs `scripts/test_install_scripts.sh`.
+`--windows-only` runs the cmd.exe oracle, `scripts/verify_ps/Install-VerifyModules.ps1` (which can install modules from PSGallery), PSScriptAnalyzer, Pester, and the install-script lint. The Windows CI job runs `scripts/test_install_scripts.ps1` after that step. The `quality-unix` job runs `scripts/test_install_scripts.sh`.
 
 ## Rule and Spec Changes
 

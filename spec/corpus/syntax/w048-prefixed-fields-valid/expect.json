@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "Prefixing each comma keeps empty FOR /F fields (W048 negative)",
+  "lines": {},
+  "must_not": [
+    "W048"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

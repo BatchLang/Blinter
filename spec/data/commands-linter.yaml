@@ -8,17 +8,17 @@ architecture_specific_patterns:
 - Program Files \(x86\)
 - SysWow64
 dangerous_command_patterns:
-- pattern: del\s+(?:[/-]\w+\s+)*[\"']?\*\.\*[\"']?(\s|$)
+- pattern: '(?<![\w.])(?:del|erase)\s+(?:[/-]\w+\s+)*["'']?\*\.\*["'']?(\s|$)'
   rule_code: SEC003
-- pattern: del\s+(?:[/-]\w+\s+)*[\"']?\*/\*[\"']?(\s|$)
+- pattern: '(?<![\w.])(?:del|erase)\s+(?:[/-]\w+\s+)*["'']?\*/\*["'']?(\s|$)'
   rule_code: SEC003
-- pattern: del\s+(?:[/-]\w+\s+)*[\"']?[a-z]:\\\*[\"']?(\s|$)
+- pattern: '(?<![\w.])(?:del|erase)\s+(?:[/-]\w+\s+)*["'']?[a-z]:\\\*["'']?(\s|$)'
   rule_code: SEC003
 - pattern: 'format\s+(?:[/-]\w+\s+)*[a-z]:'
   rule_code: SEC003
 - pattern: \b(ps)?shutdown\s+[/-]
   rule_code: SEC003
-- pattern: rmdir\s+/s\s+/q\s+
+- pattern: '(?<![\w.])(?:rmdir|rd)\s+(?:/s\s+/q|/q\s+/s)(?:\s|$)'
   rule_code: SEC003
 - pattern: reg\s+delete\s+.*\s+/f
   rule_code: SEC004
@@ -67,10 +67,12 @@ command_casing_keywords:
 - xcopy
 dangerous_command_names:
 - del
+- erase
 - format
 - shutdown
 - psshutdown
 - rmdir
+- rd
 - reg
 sensitive_keywords:
 - password

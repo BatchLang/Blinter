@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "A caret inside a usebackq command escapes the inner redirect (E030 negative)",
+  "lines": {},
+  "must_not": [
+    "E030"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

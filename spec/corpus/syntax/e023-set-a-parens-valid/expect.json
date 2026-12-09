@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "Balanced parentheses in an unquoted SET /A (E023 negative)",
+  "lines": {},
+  "must_not": [
+    "E023",
+    "E029"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

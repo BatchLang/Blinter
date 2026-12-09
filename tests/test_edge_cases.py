@@ -2119,7 +2119,7 @@ class TestSecurityChecking:
             ("reg add hklm", "reg add hklm"),
             ("reg delete hklm", "reg delete hklm"),
             ("sc config", "sc"),
-            ("net user", "NET command"),
+            ("net user guest secret /add", "net user"),
         ]
         for cmd, expected in admin_commands:
             issues = _check_security_issues(f"{cmd} something", 1)
@@ -4601,6 +4601,28 @@ class TestEmbeddedScriptDetection:  # pylint: disable=too-few-public-methods
         assert 3 in skip_lines
         assert 4 in skip_lines
 
+    def test_powershell_scope_block_keeps_closers_and_echo_paren(self) -> None:
+        """$scope:name and if (-not stay embedded; echo( stays batch."""
+        lines = [
+            "@echo off",
+            'if not exist "%~f0" echo missing',
+            "for %%a in (a b) do echo %%a",
+            "echo( Set-Acl -Path x",
+            "exit /b 0",
+            ":payload",
+            "if (-not $script:Launcher) {",
+            "    $script:Launcher = $true",
+            "# note",
+            "}",
+            ")",
+            ")",
+        ]
+        skip_lines = _detect_embedded_script_blocks(lines)
+        assert skip_lines == {7, 8, 9, 10, 11, 12}
+        assert not _check_nested_paren_mismatch(lines, skip_lines)
+        bare = _check_nested_paren_mismatch(lines)
+        assert any(issue.rule.code == "E001" for issue in bare)
+
     def test_hyphenated_batch_filename_is_not_powershell(self) -> None:
         """Filenames like set-permissions.bat are batch, not cmdlets (issue #38)."""
         hyphen_line = r"if %choice%==7 set X=C:\Windows\set-permissions.bat"
@@ -5050,6 +5072,27 @@ class TestSuppressionCommentParsing:
         suppressions = _parse_suppression_comments(lines)
         assert 2 in suppressions
         assert suppressions[2] == set()
+
+    def test_later_coded_directive_does_not_narrow_suppress_all(
+        self, tmp_path: Path
+    ) -> None:
+        """A same-line code list must not undo an earlier suppress-all."""
+        script = tmp_path / "suppress.cmd"
+        script.write_bytes(
+            b"@echo off\n"
+            b"REM LINT:IGNORE\n"
+            b"set /a x=5^2 & REM LINT:IGNORE-LINE E023\n"
+            b"exit /b 0\n"
+        )
+        lines = script.read_bytes().decode().splitlines(keepends=True)
+        assert _parse_suppression_comments(lines)[3] == set()
+        codes = {
+            issue.rule.code
+            for issue in lint_batch_file(str(script))
+            if issue.line_number == 3
+        }
+        assert "E023" not in codes
+        assert "E029" not in codes
 
     def test_parse_suppression_ignore_line_same_line(self) -> None:
         """REM LINT:IGNORE-LINE on a REM line suppresses that line."""

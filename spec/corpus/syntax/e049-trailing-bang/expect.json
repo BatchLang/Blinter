@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "A trailing exclamation mark is discarded while delayed expansion is on (E049)",
+  "lines": {
+    "3": [
+      "E049"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "E049"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

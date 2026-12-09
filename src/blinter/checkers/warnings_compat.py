@@ -94,10 +94,18 @@ def _check_search_unicode_risk(stripped: str) -> bool:
     """Check for Unicode risks in findstr/find commands."""
     if not all(ord(c) < 128 for c in stripped):
         return True
-    if ">" in stripped or "<" in stripped:
+    # A trailing redirect is not Unicode content.
+    body = re.sub(
+        r"\s*(?:\d)?>>?\s*(?:nul|\"[^\"]*\"|\S+)\s*$",
+        "",
+        stripped,
+        count=1,
+        flags=re.IGNORECASE,
+    )
+    if "<" in body or ">" in body:
         return True
     # Only flag switches known to affect Unicode handling (/u, /g, /p)
-    return bool(re.search(r"(?:^|\s)/(?:u|g|p)(?:\s|$)", stripped, re.IGNORECASE))
+    return bool(re.search(r"(?:^|\s)/(?:u|g|p)(?:\s|$)", body, re.IGNORECASE))
 
 
 def _check_general_unicode_risk(stripped: str) -> bool:

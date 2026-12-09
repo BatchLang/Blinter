@@ -582,16 +582,20 @@ def _check_substring_on_unset_var(
     return []
 
 
+def _for_f_skips_empty_csv_fields(lowered: str) -> bool:
+    """True when FOR /F uses comma delimiters and does not keep empty fields."""
+    if not lowered.startswith("for") or "/f" not in lowered:
+        return False
+    compact = lowered.replace(" ", "")
+    if "delims=," not in compact or "tokens=*" in lowered or "honoring" in lowered:
+        return False
+    return re.search(r":,=,[^,\s]", lowered) is None
+
+
 def _check_for_f_null_fields(stripped: str, line_num: int) -> List[LintIssue]:
     """Check FOR /F CSV parsing without honoring empty fields (W048)."""
     lowered = stripped.lower()
-    if (
-        lowered.startswith("for")
-        and "/f" in lowered
-        and "delims=," in lowered.replace(" ", "")
-        and "tokens=*" not in lowered
-        and "honoring" not in lowered
-    ):
+    if _for_f_skips_empty_csv_fields(lowered):
         return [
             LintIssue(
                 line_number=line_num,

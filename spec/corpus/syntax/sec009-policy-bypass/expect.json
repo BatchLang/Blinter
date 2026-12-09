@@ -1,0 +1,23 @@
+{
+  "config": {},
+  "description": "Short -ep, pwsh, and Unrestricted bypass execution policy (SEC009)",
+  "lines": {
+    "2": [
+      "SEC009"
+    ],
+    "3": [
+      "SEC009"
+    ],
+    "4": [
+      "SEC009"
+    ]
+  },
+  "must_not": [],
+  "oracle": "skip",
+  "rules": [
+    "SEC009"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

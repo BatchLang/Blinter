@@ -7,6 +7,26 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 ### Added
 
 - The Docs7 site includes installation, usage, and continuous-integration pages taken from the README
+- E049 reports a `SET` value that ends in `!` while delayed expansion is on. cmd.exe discards that character
+- W072 reports `%~n0` inside `FOR %%n`. That expansion is argument 0, the script name, not the loop variable followed by `0`
+
+### Fixed
+
+- Inline suppression in the requirements matches the program: `REM LINT:IGNORE` applies to the next line, and `REM LINT:IGNORE-LINE` applies to the same line
+- The Windows quality-gate description matches `scripts/verify.py`. The installer test remains its own CI step
+- `--max-line-length` documents its maximum of 10000, and the GitHub Actions example installs Blinter before linting
+- E023 no longer treats balanced parentheses in `SET /A` as a quoting error. A quote later on the line does not clear an unquoted expression
+- SEC001 forgets a `SET /P` name after a later `SET` replaces it, and it ignores `echo set /p`
+- SEC005 reports account changes (`NET USER`, `NET LOCALGROUP`), `NET START` and `NET STOP` of a named service, and service changes (`SC` create, config, start, stop, and similar). `NET USE`, `NET VIEW`, `SC QUERY`, and the letters `sc` inside another word stay quiet
+- SEC009 reports `powershell -ep bypass`, `pwsh -ExecutionPolicy Bypass`, and `-ExecutionPolicy Unrestricted`. `RemoteSigned` and `Restricted` stay quiet
+- SEC003 reports `RD` and `ERASE`, including `/Q /S` as well as `/S /Q`. Deleting one named file stays quiet
+- PowerShell after a data label, including `$script:name` and `if (-not`, is not linted as batch, and the parenthesis check skips that body. An `echo(` line stays batch
+- A later coded `LINT:IGNORE-LINE` no longer narrows an earlier suppress-all on the same line
+- `SETLOCAL EnableExtensions` is not P003 when the script has no `SET`
+- A caret that escapes redirection inside a `FOR /F` usebackq command is not E030
+- `cmd /c ""command" args"` is not E028
+- An ASCII `FINDSTR` line redirected to nul is not W011
+- A `FOR /F` line that prefixes every comma (`:,=,#!`) is not W048
 
 ## [1.1.76] - 2026-12-05
 

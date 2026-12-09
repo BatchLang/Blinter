@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "SETLOCAL switches change cmd.exe without a SET (P003 negative)",
+  "lines": {},
+  "must_not": [
+    "P003"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

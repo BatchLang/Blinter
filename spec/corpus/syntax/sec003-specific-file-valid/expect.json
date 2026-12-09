@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "Deleting one named file is not a wildcard wipe (SEC003 negative)",
+  "lines": {},
+  "must_not": [
+    "SEC003"
+  ],
+  "oracle": "skip",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

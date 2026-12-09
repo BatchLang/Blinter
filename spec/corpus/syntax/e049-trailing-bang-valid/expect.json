@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "A bang is kept when delayed expansion is off, escaped, or a closed variable (E049 negative)",
+  "lines": {},
+  "must_not": [
+    "E049"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -12,6 +12,7 @@ entries:
   - E001
   corpus:
   - syntax/e001-nested-parens
+  - syntax/e001-powershell-payload-valid
   - syntax/e001-for-f-in-quoted-valid
   - syntax/e001-operator-group-valid
   - syntax/e001-caret-joined-for-valid
@@ -227,6 +228,7 @@ entries:
   - syntax/e011-invalid-expansion
   - syntax/e028-complex-quotes
   - syntax/e028-for-f-empty-find-valid
+  - syntax/e028-cmd-c-quotes-valid
   - syntax/e009-balanced-quotes-valid
   - syntax/e011-valid-expansion-valid
 - construct: FOR loop syntax and variable forms
@@ -324,6 +326,8 @@ entries:
   - syntax/e022-set-a-invalid
   - syntax/e022-unary-minus-valid
   - syntax/e023-set-a-unquoted
+  - syntax/e023-set-a-quote-later
+  - syntax/e023-set-a-parens-valid
   - syntax/e029-set-a-unbalanced
   - syntax/e022-valid-arithmetic-valid
   - syntax/e023-quoted-set-a-valid
@@ -523,6 +527,7 @@ entries:
   - syntax/e033-double-percent
   - syntax/e033-expansion-percent-valid
   - syntax/e030-escaped-ampersand-valid
+  - syntax/e030-usebackq-caret-valid
   - syntax/e031-single-level-escape-valid
   - syntax/e032-continuation-no-space-valid
 - construct: Smart/curly quotes in source
@@ -572,6 +577,7 @@ entries:
   - integration/p006-missing-endlocal
   - integration/p027-setlocal-nesting
   - syntax/p003-setlocal-with-set-valid
+  - syntax/p003-setlocal-extensions-valid
   - syntax/p004-delayed-used-valid
   - syntax/p008-delayed-enabled-valid
   - syntax/p008-endlocal-exit-block-valid
@@ -901,6 +907,7 @@ entries:
   - syntax/w009-portable-command-valid
   - syntax/w010-arch-neutral-valid
   - syntax/w011-ascii-only-valid
+  - syntax/w011-findstr-redirect-valid
   - syntax/w012-ascii-text-valid
   - syntax/w026-combined-modifiers-valid
   - syntax/w027-cmd-native-valid
@@ -970,6 +977,7 @@ entries:
   - syntax/e038-for-f-valid
   - syntax/e038-for-f-tokens-delims-valid
   - syntax/w048-for-f-csv
+  - syntax/w048-prefixed-fields-valid
   - syntax/for-f-delims-only-valid
   - syntax/w063-for-f-token-overflow
   - syntax/w063-for-f-token-valid
@@ -1045,6 +1053,10 @@ entries:
   - integration/sec001-skipped-header
   - syntax/sec003-where-prefix-valid
   - syntax/sec005-label-sc-valid
+  - syntax/sec005-net-use-valid
+  - syntax/sec005-sc-word-valid
+  - syntax/sec005-sc-stop
+  - syntax/sec005-localgroup
   - integration/sec014-unescaped-input
   - integration/sec014-echo-unquoted
   - integration/sec015-taskkill-unfiltered
@@ -1054,10 +1066,14 @@ entries:
   - integration/sec016-restart-no-limit
   - syntax/sec002-quoted-set-valid
   - syntax/sec003-delete-with-prompt-valid
+  - syntax/sec003-rd-erase
+  - syntax/sec003-specific-file-valid
   - syntax/sec004-registry-query-valid
   - syntax/sec005-privilege-checked-valid
   - syntax/sec008-no-credentials-valid
   - syntax/sec009-powershell-default-policy-valid
+  - syntax/sec009-policy-bypass
+  - syntax/sec009-signed-policy-valid
   - syntax/sec010-plain-echo-valid
   - syntax/sec011-no-traversal-valid
   - syntax/sec015-taskkill-pid-valid
@@ -1196,6 +1212,8 @@ entries:
   - syntax/sec025-quoted-cd-valid
   - syntax/sec001-setp-unquoted-use
   - syntax/sec001-setp-quoted-valid
+  - syntax/sec001-setp-reassigned-valid
+  - syntax/sec001-echo-setp-valid
   - integration/sec001-command-injection
   - syntax/w044-set-space-before-eq
   - syntax/w044-set-spacing
@@ -1228,3 +1246,23 @@ entries:
   corpus:
   - syntax/e048-line-too-long
   - syntax/e048-long-line-under-limit-valid
+- construct: SET value ending in an exclamation mark
+  sources:
+  - cmd.exe delayed expansion
+  ssot_artifacts:
+  - rules E049
+  rules:
+  - E049
+  corpus:
+  - syntax/e049-trailing-bang
+  - syntax/e049-trailing-bang-valid
+- construct: Argument 0 inside a FOR loop of the same letter
+  sources:
+  - cmd.exe parameter expansion
+  ssot_artifacts:
+  - rules W072
+  rules:
+  - W072
+  corpus:
+  - syntax/w072-for-param-zero
+  - syntax/w072-for-other-var-valid

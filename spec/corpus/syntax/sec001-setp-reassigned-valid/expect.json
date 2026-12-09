@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "A later literal SET replaces SET /P input (SEC001 negative)",
+  "lines": {},
+  "must_not": [
+    "SEC001"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

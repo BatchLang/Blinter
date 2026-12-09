@@ -1,0 +1,23 @@
+{
+  "config": {},
+  "description": "rd and erase aliases of recursive delete (SEC003)",
+  "lines": {
+    "2": [
+      "SEC003"
+    ],
+    "3": [
+      "SEC003"
+    ],
+    "4": [
+      "SEC003"
+    ]
+  },
+  "must_not": [],
+  "oracle": "skip",
+  "rules": [
+    "SEC003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

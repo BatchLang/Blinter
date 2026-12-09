@@ -1,0 +1,20 @@
+{
+  "config": {},
+  "description": "A later quote does not protect an unquoted SET /A caret",
+  "lines": {
+    "2": [
+      "E023",
+      "E029",
+      "S026"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "E023",
+    "E029",
+    "S026"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

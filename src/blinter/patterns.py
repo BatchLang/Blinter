@@ -13,22 +13,33 @@ from typing import List, Set, Tuple
 
 DANGEROUS_COMMAND_NAMES: List[str] = [
     "del",
+    "erase",
     "format",
     "shutdown",
     "psshutdown",
     "rmdir",
+    "rd",
     "reg",
 ]
 
 _DANGEROUS_CMDS_REGEX: str = "|".join(DANGEROUS_COMMAND_NAMES)
 
 DANGEROUS_COMMAND_PATTERNS: List[Tuple[str, str]] = [
-    ("del\\s+(?:[/-]\\w+\\s+)*[\\\"']?\\*\\.\\*[\\\"']?(\\s|$)", "SEC003"),
-    ("del\\s+(?:[/-]\\w+\\s+)*[\\\"']?\\*/\\*[\\\"']?(\\s|$)", "SEC003"),
-    ("del\\s+(?:[/-]\\w+\\s+)*[\\\"']?[a-z]:\\\\\\*[\\\"']?(\\s|$)", "SEC003"),
+    (
+        "(?<![\\w.])(?:del|erase)\\s+(?:[/-]\\w+\\s+)*[\"']?\\*\\.\\*[\"']?(\\s|$)",
+        "SEC003",
+    ),
+    (
+        "(?<![\\w.])(?:del|erase)\\s+(?:[/-]\\w+\\s+)*[\"']?\\*/\\*[\"']?(\\s|$)",
+        "SEC003",
+    ),
+    (
+        "(?<![\\w.])(?:del|erase)\\s+(?:[/-]\\w+\\s+)*[\"']?[a-z]:\\\\\\*[\"']?(\\s|$)",
+        "SEC003",
+    ),
     ("format\\s+(?:[/-]\\w+\\s+)*[a-z]:", "SEC003"),
     ("\\b(ps)?shutdown\\s+[/-]", "SEC003"),
-    ("rmdir\\s+/s\\s+/q\\s+", "SEC003"),
+    ("(?<![\\w.])(?:rmdir|rd)\\s+(?:/s\\s+/q|/q\\s+/s)(?:\\s|$)", "SEC003"),
     ("reg\\s+delete\\s+.*\\s+/f", "SEC004"),
 ]
 
@@ -366,6 +377,8 @@ _COMPILED_DELAYED_VAR = re.compile(r"![^!]+!")
 
 POWERSHELL_PATTERNS: List[str] = [
     r"\$\w+\s*=",
+    r"\$\w+:\w+",
+    r"if\s*\(\s*-not\b",
     r"\$\w+\.\w+",
     r"\[.*::\w+\]",
     r"-match\s+",
