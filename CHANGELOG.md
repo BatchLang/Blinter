@@ -4,6 +4,8 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ## [Unreleased]
 
+## [1.1.77] - 2026-12-09
+
 ### Added
 
 - The Docs7 site includes installation, usage, and continuous-integration pages taken from the README
@@ -27,6 +29,11 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 - `cmd /c ""command" args"` is not E028
 - An ASCII `FINDSTR` line redirected to nul is not W011
 - A `FOR /F` line that prefixes every comma (`:,=,#!`) is not W048
+
+### Changed
+
+- Pinned batch-spec to v0.72.9. Inside `FOR %%n`, `%~n0` is argument 0 and `%%n0` is the loop value plus `0`
+- The MegaLinter install pin is 1.1.77
 
 ## [1.1.76] - 2026-12-05
 
