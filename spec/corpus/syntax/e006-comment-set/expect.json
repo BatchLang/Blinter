@@ -1,0 +1,8 @@
+{
+  "config": {},
+  "description": "REM and ECHO do not define variables (E006)",
+  "lines": {"4": ["E006"]},
+  "must_not": [],
+  "rules": ["E006"],
+  "tags": ["syntax"]
+}

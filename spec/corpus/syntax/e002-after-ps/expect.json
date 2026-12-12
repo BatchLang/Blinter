@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "Batch after an embedded payload is linted; the payload is not",
+  "lines": {"10": ["E002"]},
+  "must_not": ["E001", "E042"],
+  "oracle": "skip",
+  "rules": ["E002"],
+  "tags": ["syntax"]
+}

@@ -1,7 +1,7 @@
 """S010 reachability and S018 call-target documentation."""
 
 import re
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 
 from blinter.constants import MAX_LINE_LENGTH
 from blinter.logging_config import logger
@@ -31,7 +31,7 @@ from blinter.rules.registry import RULES
 # Optional "(" and "@" sit on the command. The operand is cut to a label key
 # before looking for % or !, so "goto plus+%1" is the static key "plus".
 _COMPUTED_JUMP_RE = re.compile(
-    r"^(?:\(\s*)?@?(?:goto(?:\s+:?|:)|call\s+:)(\S+)",
+    r"^(?:\(\s*)?@?(?:goto(?:\s+:?|:)|call\s*:)(\S+)",
     re.IGNORECASE,
 )
 _FOR_COMMAND_RE = re.compile(r"^for\b", re.IGNORECASE)
@@ -447,7 +447,27 @@ def _fallthrough_label_lines(
     return fallthrough
 
 
-def _check_unused_labels(lines: List[str]) -> List[LintIssue]:
+def _label_marks_embedded_payload(
+    line_num: int, lines: List[str], skip_lines: Set[int]
+) -> bool:
+    """Return True when every following code line is an embedded script."""
+    if not skip_lines:
+        return False
+    saw_payload = False
+    for index in range(line_num + 1, len(lines) + 1):
+        if index in skip_lines:
+            saw_payload = True
+            continue
+        stripped = lines[index - 1].strip()
+        if not stripped or _is_comment_line(stripped):
+            continue
+        return False
+    return saw_payload
+
+
+def _check_unused_labels(
+    lines: List[str], skip_lines: Optional[Set[int]] = None
+) -> List[LintIssue]:
     """Report labels that nothing reaches, including by falling through (S010)."""
     issues: List[LintIssue] = []
     labels: Dict[str, int] = {}
@@ -468,7 +488,15 @@ def _check_unused_labels(lines: List[str]) -> List[LintIssue]:
         )
 
     fallthrough = _fallthrough_label_lines(lines, referenced, computed_prefixes)
+    ignored = skip_lines or set()
     for label_name, line_num in labels.items():
+        if _label_marks_embedded_payload(line_num, lines, ignored):
+            logger.debug(
+                "S010 skips :%s on line %d because the following lines are embedded",
+                label_name,
+                line_num,
+            )
+            continue
         if _label_is_live(
             label_name, line_num, referenced, computed_prefixes, fallthrough
         ):

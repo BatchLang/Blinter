@@ -24,6 +24,7 @@ from blinter.cli.main import (
     _configure_stdio_utf8,
     _process_called_scripts,
     _process_single_called_script,
+    _target_scan_root,
     main as cli_main,
 )
 from blinter.engine.dependencies import _extract_called_scripts
@@ -2937,3 +2938,19 @@ class TestBaselineCli:
         )
         assert code == 0, output + error
         assert "SEC008" not in output
+
+
+def test_target_scan_root_rejects_unc_before_resolve(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A UNC or device CLI target is rejected before Path.resolve."""
+
+    def fail_resolve(self: Path) -> Path:
+        raise AssertionError(f"resolve called for {self}")
+
+    monkeypatch.setattr(Path, "resolve", fail_resolve)
+    with pytest.raises(SystemExit) as exit_info:
+        _target_scan_root(r"\\?\unc\server\share\script.bat")
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert "was not opened" in captured.err

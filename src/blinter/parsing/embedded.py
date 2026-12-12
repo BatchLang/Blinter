@@ -53,6 +53,58 @@ _SCRIPT_CONTINUATION_PATTERNS: Dict[str, List[str]] = {
 }
 
 _ECHO_COMMAND_RE = re.compile(r"^@?echo(?:\s|\()", re.IGNORECASE)
+_PS_CMDLET_RE = re.compile(
+    r"(?<![\w.\\/:-])(?:Get|Set|New|Write|Add|Remove|Test|Start|Stop|Invoke|"
+    r"Where|ForEach|Out|Join|Split|Select|Convert|Import|Export|Format|"
+    r"Update|Clear|Copy|Move|Rename|Enter|Exit|Wait|Receive|Send|Measure|"
+    r"Sort|Group|Compare|Resolve|Push|Pop|Enable|Disable)"
+    r"-[A-Za-z][A-Za-z0-9]*\b(?!\.)",
+    re.IGNORECASE,
+)
+_PS_BLOCK_START_RE = re.compile(
+    r"\b(?:if|for|foreach)\s*\(\s*(?:\$|-not\b)",
+    re.IGNORECASE,
+)
+_PS_SCOPE_VAR_RE = re.compile(r"\$\w+:\w+")
+_PS_DOLLAR_RE = re.compile(r"\$\w+")
+
+
+def _powershell_starts_block(stripped: str) -> bool:
+    """Return True when a line is PowerShell rather than a batch command.
+
+    ``echo`` payloads stay batch. ``set name=$value`` stays batch. ``if ($x)``,
+    ``$script:name``, ``param(``, and cmdlets such as ``Set-StrictMode`` do not.
+    """
+    if _ECHO_COMMAND_RE.match(stripped):
+        return False
+    if _PS_BLOCK_START_RE.search(stripped) or _PS_SCOPE_VAR_RE.search(stripped):
+        return True
+    if re.match(r"param\s*\(", stripped, re.IGNORECASE):
+        return True
+    if re.match(r"set\s+[A-Za-z_][A-Za-z0-9_]*\s*=", stripped, re.IGNORECASE):
+        return False
+    return _PS_CMDLET_RE.search(stripped) is not None
+
+
+def _powershell_continues_block(stripped: str) -> bool:
+    """Return True when an open PowerShell block should keep this line."""
+    if _powershell_starts_block(stripped) or _PS_DOLLAR_RE.search(stripped):
+        return True
+    return _PS_CMDLET_RE.search(stripped) is not None
+
+
+def _opens_powershell_comment(stripped: str, *, in_powershell: bool) -> bool:
+    """Return True when ``<#`` starts a comment cmd.exe will not run as batch.
+
+    ``echo Use <# here`` still runs the following line. ``<# :batch`` is a
+    label line whose body also runs. A lone ``<#`` aborts the file, and a
+    ``<#`` inside an open PowerShell block is a comment.
+    """
+    if "<#" not in stripped or _ECHO_COMMAND_RE.match(stripped):
+        return False
+    if in_powershell:
+        return True
+    return stripped == "<#"
 
 
 def _empty_block_states() -> Dict[str, bool]:
@@ -109,6 +161,10 @@ def _is_batch_code_line(
         return True
     for pattern in BATCH_INDICATORS:
         if re.match(pattern, stripped, re.IGNORECASE):
+            if active_script_type == "powershell" and _powershell_continues_block(
+                stripped
+            ):
+                return False
             if active_script_type is not None:
                 language_patterns = _SCRIPT_LANGUAGE_PATTERNS[active_script_type]
                 continuation = _SCRIPT_CONTINUATION_PATTERNS.get(active_script_type, [])
@@ -244,13 +300,13 @@ def _should_not_start_script(ctx: ScriptProcessingContext) -> bool:
     """Return True when this line must not be treated as embedded script.
 
     Echo payloads stay batch. Before a block is open, a batch ``if``/``set``/``for``
-    does not open one, except PowerShell ``if (-not``.
+    does not open one, except a PowerShell ``if ($x)``, ``if (-not``, or cmdlet.
     """
     if _ECHO_COMMAND_RE.match(ctx.stripped):
         return True
     if any(ctx.block_states.values()):
         return False
-    if re.search(r"if\s*\(\s*-not\b", ctx.stripped, re.IGNORECASE):
+    if _powershell_starts_block(ctx.stripped):
         return False
     return _matches_batch_indicator(ctx.stripped)
 
@@ -276,6 +332,8 @@ def _process_script_blocks(
     # that starts with WScript.Echo(...) keeps if ( / for ( continuation.
     if script_patterns["vbscript"] and script_patterns["jscript"]:
         script_patterns["vbscript"] = False
+    if _powershell_starts_block(ctx.stripped):
+        script_patterns["powershell"] = True
     if _should_not_start_script(ctx):
         for script_type in script_patterns:
             script_patterns[script_type] = False
@@ -367,14 +425,18 @@ def _detect_embedded_script_blocks(  # pylint: disable=too-many-locals
         ):
             continue
 
-        # Handle heredoc blocks
-        in_powershell_heredoc, block_start_line, should_continue = (
-            _process_heredoc_block(
-                stripped, i, in_powershell_heredoc, block_start_line, skip_lines
+        # ``<#`` skips lines only when cmd.exe does not run them as batch.
+        in_powershell = bool(block_states.get("powershell"))
+        if in_powershell_heredoc or _opens_powershell_comment(
+            stripped, in_powershell=in_powershell
+        ):
+            in_powershell_heredoc, block_start_line, should_continue = (
+                _process_heredoc_block(
+                    stripped, i, in_powershell_heredoc, block_start_line, skip_lines
+                )
             )
-        )
-        if should_continue:
-            continue
+            if should_continue:
+                continue
 
         # Any cmd label ends an embedded block. The key may contain ., =, or
         # parentheses, and a later colon or space is not part of the key.

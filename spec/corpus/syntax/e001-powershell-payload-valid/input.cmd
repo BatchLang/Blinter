@@ -11,3 +11,7 @@ if (-not $script:Launcher) {
 }
 )
 )
+Set-StrictMode -Version 2.0
+if ($opt) {
+    $name = 1
+}

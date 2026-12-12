@@ -1,5 +1,9 @@
 """Comment detection and safe-context helpers for checkers."""
 
+# Jump parsing, safe-context checks, and command segments stay together so
+# checkers do not import one another. The module is past the 1000-line cap.
+# pylint: disable=too-many-lines
+
 import re
 from typing import Iterator, List, Optional, cast
 
@@ -8,8 +12,11 @@ from blinter.patterns import (
     _DANGEROUS_CMDS_REGEX,
 )
 
-_GOTO_LABEL_RE = re.compile(r"\bgoto\s+(\S+)", re.IGNORECASE)
-_CALL_LABEL_RE = re.compile(r"\bcall\s+:(\S+)", re.IGNORECASE)
+_GOTO_LABEL_RE = re.compile(
+    r"\bgoto(?:\s+(:?\S+)|:(\S+))",
+    re.IGNORECASE,
+)
+_CALL_LABEL_RE = re.compile(r"\bcall\s*:(\S+)", re.IGNORECASE)
 # Label-line keys end here. Comma, semicolon, and equals stay in the key.
 _LABEL_KEY_ENDS = frozenset(" \t+:&|<>")
 # GOTO/CALL tokens end at command delimiters, then the key cut above applies.
@@ -730,13 +737,38 @@ def _executable_jump_text(line: str) -> str:
     return " & ".join(segments)
 
 
+def _operand_from_goto_match(match: re.Match[str]) -> str:
+    """Return the GOTO target, keeping a colon on the attached form."""
+    spaced = match.group(1)
+    if isinstance(spaced, str):
+        return spaced
+    attached = match.group(2)
+    if isinstance(attached, str):
+        return ":" + attached
+    return ""
+
+
+def goto_operand(stripped: str) -> Optional[str]:
+    """Return the target when the line starts with GOTO.
+
+    ``goto:eof`` and ``goto :eof`` both start with ``:``. ``goto eof`` does not.
+    """
+    match = _GOTO_LABEL_RE.match(stripped)
+    if match is None:
+        return None
+    operand = _operand_from_goto_match(match)
+    return operand or None
+
+
 def _iter_goto_label_refs(line: str) -> Iterator[tuple[str, str]]:
     """Yield (raw_target, label_name) for executable GOTO destinations."""
     text = _executable_jump_text(line)
     if not text:
         return
     for match in _GOTO_LABEL_RE.finditer(text):
-        raw = str(match.group(1))
+        raw = _operand_from_goto_match(match)
+        if not raw:
+            continue
         key = jump_lookup_key(raw)
         if not key or _expansion_in_key(key):
             continue
@@ -803,7 +835,9 @@ def _is_command_in_safe_context(line: str) -> bool:
     if _is_echo_statement(stripped):
         return True
 
-    if re.search(r"\bgoto\s+:", stripped) or re.search(r"\bif\s+defined\s+", stripped):
+    if re.search(r"\bgoto(?::|\s+:)", stripped) or re.search(
+        r"\bif\s+defined\s+", stripped
+    ):
         return True
 
     if _set_line_without_dangerous_substitution(stripped):
@@ -865,7 +899,7 @@ def _is_safe_ctx_for_privilege(line: str) -> bool:
         if is_echo_command or is_variable_check:
             return True
 
-    if re.search(r"\bgoto\s+:", stripped):
+    if re.search(r"\bgoto(?::|\s+:)", stripped):
         return True
 
     if _set_line_without_dangerous_substitution(stripped):

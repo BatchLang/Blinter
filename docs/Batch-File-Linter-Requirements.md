@@ -1262,7 +1262,7 @@ Blinter enforces resource limits to keep analysis predictable on large directori
 | `MAX_FOLLOW_CALL_DEPTH` | 20 | Maximum CALL depth when following dependencies |
 | `max_line_length` (`blinter.ini`) | 100 | Line length threshold for rule S011 |
 
-When a directory scan exceeds `max_scan_files`, discovery raises an error. Narrow the path, disable recursive scanning, or increase `max_scan_files` in `blinter.ini`.
+When a directory scan exceeds `max_scan_files`, discovery raises an error. Narrow the path, disable recursive scanning, or increase `max_scan_files` in `blinter.ini`. A non-positive `max_scan_files`, or a `blinter.ini` that exists but cannot be read, is an error.
 
 ### Inline Suppressions
 
@@ -1272,8 +1272,12 @@ Scripts may suppress findings with documentation comments:
 - `REM LINT:IGNORE E001,W001` — suppress those rule codes on the next line
 - `REM LINT:IGNORE-LINE` — suppress all rules on the same line
 - `REM LINT:IGNORE-LINE E001` — suppress that rule code on the same line
+- `REM LINT:IGNORE E009 because quotes` — words after the codes are a reason
+- `# &rem LINT:IGNORE-LINE E042` — same-line suppression on a line that is also a PowerShell comment (`&` may have no following space)
 
 The directive and its rule codes match case-insensitively in ASCII only. A look-alike letter such as `ı` (U+0131) or `ſ` (U+017F) does not form a directive or a rule code. A directive that names codes, none of which are ASCII rule codes, suppresses nothing.
+
+A token that looks like a rule code but is not one (for example `E09`) suppresses nothing and is logged as a warning. `^^&` is a command separator, so a directive after it still applies. A single caret before `&` keeps the ampersand escaped.
 
 ### Baseline file
 

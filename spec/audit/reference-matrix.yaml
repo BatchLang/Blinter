@@ -69,6 +69,7 @@ entries:
   - syntax/e002-underscore-key-valid
   - syntax/e002-ampersand-key-valid
   - syntax/e002-dynamic-param-valid
+  - syntax/e002-after-ps
   - integration/special-filename-percent
   - syntax/w019-goto-lf
   - syntax/for-in-parens-valid
@@ -163,6 +164,8 @@ entries:
   - syntax/w054-digit-var-delayed-valid
   - integration/delayed-expansion-no-p026
   - integration/follow-calls-e006
+  - syntax/e006-comment-set
+  - syntax/e006-for-valid
   - integration/p002-code-duplication
   - integration/p008-delayed-not-enabled
   - integration/sec010-sensitive-echo
@@ -188,6 +191,7 @@ entries:
   - E008
   corpus:
   - integration/e008-unreachable-after-exit
+  - syntax/e008-exit-slash
   - integration/e008-exit-in-conditional-block-valid
   - integration/s015-inconsistent-goto-colon
 - construct: EXIT and SHIFT batch parameters
@@ -221,6 +225,7 @@ entries:
   - E028
   corpus:
   - syntax/e009-mismatched-quotes
+  - syntax/e009-echo-hash
   - syntax/e009-quote-caret
   - syntax/e009-caret-inside-quote
   - syntax/e009-closed-quote-caret-valid
@@ -865,12 +870,14 @@ entries:
   - syntax/w026-inefficient-modifiers
   - syntax/w027-interpreter-diff
   - integration/w028-bat-errorlevel-ext
+  - syntax/w028-set-only-valid
   - syntax/w031-unicode-filename
   - syntax/w042-timeout-nobreak
   - syntax/p009-w020-for-f-missing-options
   - syntax/w048-for-f-csv
   - integration/w004-goto-exit-handler
   - integration/w004-shift-parse-valid
+  - syntax/w004-menu-valid
   - integration/p002-code-duplication
   - integration/sec003-dangerous-del
   - integration/sec004-dangerous-reg

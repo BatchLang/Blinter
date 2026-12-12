@@ -1,0 +1,8 @@
+{
+  "config": {},
+  "description": "A .bat SET that never tests ERRORLEVEL is not W028",
+  "lines": {"1": ["S007"]},
+  "must_not": ["W028"],
+  "rules": ["S007"],
+  "tags": ["syntax"]
+}

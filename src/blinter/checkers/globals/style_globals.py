@@ -9,6 +9,7 @@ from typing import (
     Dict,
     List,
     Optional,
+    Set,
     Tuple,
 )
 
@@ -63,7 +64,9 @@ def _duplication_report_threshold(script_size: int) -> int:
     return 20
 
 
-def _check_code_duplication(lines: List[str]) -> List[LintIssue]:
+def _check_code_duplication(
+    lines: List[str], skip_lines: Optional[Set[int]] = None
+) -> List[LintIssue]:
     """Check for code duplication that could be refactored."""
     issues: List[LintIssue] = []
 
@@ -83,7 +86,10 @@ def _check_code_duplication(lines: List[str]) -> List[LintIssue]:
         r"^\s*for\s+",  # for loops
     ]
 
+    ignored = skip_lines or set()
     for i, line in enumerate(lines):
+        if i + 1 in ignored:
+            continue
         stripped = line.strip().lower()
         if (
             stripped

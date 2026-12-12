@@ -1,16 +1,15 @@
 {
   "config": {},
-  "description": "sec011 path traversal",
+  "description": ".. in a parameter path is traversal (SEC011)",
   "lines": {
     "2": [
-      "SEC011",
-      "W001"
+      "SEC011"
     ]
   },
   "must_not": [],
+  "oracle": "skip",
   "rules": [
-    "SEC011",
-    "W001"
+    "SEC011"
   ],
   "tags": [
     "integration"

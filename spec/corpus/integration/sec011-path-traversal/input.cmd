@@ -1,2 +1,2 @@
 @echo off
-cd ..\windows
+del "%~1\..\..\secret"

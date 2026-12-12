@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "A backward menu GOTO with an IF to another label is not W004",
+  "lines": {},
+  "must_not": ["W004"],
+  "oracle": "skip",
+  "rules": [],
+  "tags": ["syntax"]
+}

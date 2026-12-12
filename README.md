@@ -355,12 +355,28 @@ A suppression can also sit after `&` on the same physical line:
 copy a b & REM LINT:IGNORE-LINE
 ```
 
+Words after the codes are a reason and are not themselves rule codes:
+
+```batch
+REM LINT:IGNORE E009 because the quotes are data
+ECHO Unmatched quotes "
+```
+
+A line that is also a PowerShell comment can carry the directive with no space after `&`:
+
+```batch
+# &rem LINT:IGNORE-LINE E042
+```
+
 **Supported formats:**
 - `REM LINT:IGNORE <code>` - Suppress specific rule(s) on the **next line**
 - `REM LINT:IGNORE` - Suppress all rules on the **next line**
 - `REM LINT:IGNORE-LINE <code>` - Suppress specific rule(s) on the **same line**
 - `REM LINT:IGNORE-LINE` - Suppress all rules on the **same line**
 - `:: LINT:IGNORE <code>` - Alternative comment syntax (also supported)
+- `# &rem LINT:IGNORE-LINE <code>` - Same-line suppression on a PowerShell comment
+
+An unknown code such as `E09` suppresses nothing and is reported as a warning. `^^&` is a command separator, so a directive after it still applies. A single caret before `&` keeps the ampersand escaped.
 
 The directive and its rule codes match case-insensitively in ASCII only. `lınt:ıgnore` and `ſEC008` are not a directive or a rule code, so they suppress nothing.
 

@@ -1,0 +1,8 @@
+{
+  "config": {},
+  "description": "exit/b ends the script the same way exit /b does (E008)",
+  "lines": {"3": ["E008"]},
+  "must_not": [],
+  "rules": ["E008"],
+  "tags": ["syntax"]
+}

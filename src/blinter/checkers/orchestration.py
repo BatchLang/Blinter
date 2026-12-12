@@ -174,21 +174,23 @@ def _append_global_checks(  # pylint: disable=too-many-arguments,too-many-positi
 ) -> None:
     """Run enabled global checker groups across the full script."""
     if run_errors:
-        issues.extend(_check_undefined_variables(lines, set_vars, called_scripts_vars))
+        issues.extend(
+            _check_undefined_variables(lines, set_vars, called_scripts_vars, skip_lines)
+        )
         issues.extend(_check_nested_paren_mismatch(lines, skip_lines))
         issues.extend(_check_advanced_vars(lines))
 
     if run_warnings:
         issues.extend(_check_missing_exit_statement(lines))
-        issues.extend(_check_unreachable_code(lines))
-        issues.extend(_check_code_duplication(lines))
+        issues.extend(_check_unreachable_code(lines, skip_lines))
+        issues.extend(_check_code_duplication(lines, skip_lines))
         issues.extend(_check_enhanced_commands(lines))
         issues.extend(_check_missing_pause(lines))
         issues.extend(check_extended_warning_file(lines, file_path=""))
 
     if run_security:
-        issues.extend(check_sec001_setp_dataflow(lines))
-        issues.extend(_check_enhanced_security_rules(lines))
+        issues.extend(check_sec001_setp_dataflow(lines, skip_lines))
+        issues.extend(_check_enhanced_security_rules(lines, skip_lines))
 
     if run_performance:
         issues.extend(_check_redundant_operations(lines))

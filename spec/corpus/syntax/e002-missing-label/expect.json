@@ -1,16 +1,11 @@
 {
   "config": {},
-  "description": "e002 missing label",
+  "description": "goto with a space and goto:label both need a real label (E002)",
   "lines": {
-    "2": [
-      "E002"
-    ]
+    "2": ["E002"],
+    "3": ["E002"]
   },
-  "must_not": [],
-  "rules": [
-    "E002"
-  ],
-  "tags": [
-    "syntax"
-  ]
+  "must_not": ["E015"],
+  "rules": ["E002"],
+  "tags": ["syntax"]
 }

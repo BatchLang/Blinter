@@ -10,7 +10,11 @@ from typing import (
 )
 
 from blinter.models import LintIssue
-from blinter.parsing.context import _is_blank_or_comment, jump_lookup_key
+from blinter.parsing.context import (
+    _is_blank_or_comment,
+    goto_operand,
+    jump_lookup_key,
+)
 from blinter.parsing.structure import (
     _paren_depth_deltas,
     _update_paren_depth,
@@ -159,12 +163,24 @@ def _normalize_goto_target(target: str) -> str:
     return f":{key}"
 
 
+_LEADING_EXIT_RE = re.compile(r"exit(?:\s|$|/b\b)", re.IGNORECASE)
+
+
 def _parse_goto_target(stripped: str) -> Optional[str]:
     """Extract and normalize the label target from a GOTO line."""
-    match = re.match(r"goto\s+(\S+)", stripped, re.IGNORECASE)
-    if match is None:
+    operand = goto_operand(stripped)
+    if operand is None:
         return None
-    return _normalize_goto_target(match.group(1))
+    return _normalize_goto_target(operand)
+
+
+def _unreachable_boundary(stripped: str) -> Optional[str]:
+    """Return EXIT or GOTO when the line ends the current path."""
+    if goto_operand(stripped) is not None:
+        return "GOTO"
+    if _LEADING_EXIT_RE.match(stripped):
+        return "EXIT"
+    return None
 
 
 def _is_goto_eof_target(target: str) -> bool:
@@ -194,7 +210,7 @@ def _follow_goto_target(
     deltas: List[int],
 ) -> Optional[bool]:
     """Follow a GOTO target when resolvable; None when the line is not GOTO."""
-    if not re.match(r"goto\s+", stripped):
+    if goto_operand(stripped) is None:
         return None
     target = _parse_goto_target(stripped)
     if target is None or _is_goto_eof_target(target):
@@ -376,17 +392,24 @@ def _paren_depths_after_lines(lines: List[str]) -> List[int]:
     return depths
 
 
-def _check_unreachable_code(lines: List[str]) -> List[LintIssue]:
+def _check_unreachable_code(
+    lines: List[str], skip_lines: Optional[Set[int]] = None
+) -> List[LintIssue]:
     """Check for unreachable code after EXIT or GOTO statements."""
     issues: List[LintIssue] = []
     depths = _paren_depths_after_lines(lines)
+    ignored = skip_lines or set()
 
     for i, line in enumerate(lines):
+        if i + 1 in ignored:
+            continue
         stripped = line.strip().lower()
-        if re.match(r"(exit\s|goto\s)", stripped):
-            unreachable_line = _find_truly_unreachable_code(lines, i, depths[i])
+        command = _unreachable_boundary(stripped)
+        if command is not None:
+            unreachable_line = _find_truly_unreachable_code(
+                lines, i, depths[i], ignored
+            )
             if unreachable_line is not None:
-                command = stripped.split()[0].upper()
                 issues.append(
                     LintIssue(
                         line_number=unreachable_line + 1,
@@ -404,11 +427,14 @@ def _find_truly_unreachable_code(
     lines: List[str],
     exit_line_index: int,
     exit_paren_depth: Optional[int] = None,
+    skip_lines: Optional[Set[int]] = None,
 ) -> Optional[int]:
     """Find truly unreachable code, considering batch file control flow properly."""
     if exit_paren_depth is None:
         exit_paren_depth = _calculate_exit_paren_depth(lines, exit_line_index)
-    return _scan_for_unreachable_code(lines, exit_line_index, exit_paren_depth)
+    return _scan_for_unreachable_code(
+        lines, exit_line_index, exit_paren_depth, skip_lines
+    )
 
 
 def _calculate_exit_paren_depth(lines: List[str], exit_line_index: int) -> int:
@@ -422,12 +448,18 @@ def _calculate_exit_paren_depth(lines: List[str], exit_line_index: int) -> int:
 
 
 def _scan_for_unreachable_code(
-    lines: List[str], exit_line_index: int, exit_paren_depth: int
+    lines: List[str],
+    exit_line_index: int,
+    exit_paren_depth: int,
+    skip_lines: Optional[Set[int]] = None,
 ) -> Optional[int]:
     """Scan forward from EXIT to find unreachable code."""
     current_paren_depth = exit_paren_depth
+    ignored = skip_lines or set()
 
     for j in range(exit_line_index + 1, len(lines)):
+        if j + 1 in ignored:
+            continue
         line = lines[j].strip().lower()
 
         # Skip empty lines and comments

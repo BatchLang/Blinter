@@ -27,6 +27,7 @@ from blinter.parsing.context import (
     _rem_verb_owns_line,
     _split_tokens,
     caret_joins_next_physical_line,
+    goto_operand,
     grouped_if_has_no_condition,
     jump_lookup_key,
 )
@@ -50,11 +51,11 @@ def _check_goto_labels(
 ) -> List[LintIssue]:
     """Check for GOTO label issues (E002, E015)."""
     issues: List[LintIssue] = []
-    goto_match = re.match(r"goto\s+(:?\S+)", stripped, re.IGNORECASE)
-    if not goto_match:
+    operand = goto_operand(stripped)
+    if operand is None:
         return issues
 
-    label_text: str = goto_match.group(1)
+    label_text = operand
     target_key = jump_lookup_key(label_text)
 
     # E015: GOTO EOF must use colon (GOTO :EOF is required, GOTO EOF is invalid)
@@ -624,10 +625,14 @@ def _count_unmatched_batch_quotes(line: str) -> int:
 
 
 def _is_e009_special_case_exemption(stripped: str, line: str) -> bool:
-    """Return True when E009 should not fire despite odd quoting."""
+    """Return True when E009 should not fire despite odd quoting.
+
+    cmd.exe accepts ``set X=!Y!"unbalanced`` and ``call :sub "unbalanced``
+    (both exit 0), so those forms are not syntax errors.
+    """
     if "!" in line and re.search(r"\bset\s", stripped, re.IGNORECASE):
         return True
-    if re.search(r"call\s+:[^:]+", stripped, re.IGNORECASE):
+    if re.search(r"call\s*:[^:]+", stripped, re.IGNORECASE):
         return True
     if re.search(r"![^!]+:[^=]*\"[^=]*=[^!]*!", line) or re.search(
         r"![^!]+:[^=]*=[^!]*\"[^!]*!", line
@@ -1374,7 +1379,11 @@ def _check_parameter_modifiers(stripped: str, line_num: int) -> List[LintIssue]:
 def _check_unc_path(stripped: str, line_num: int) -> List[LintIssue]:
     """Check for UNC path used as working directory (E027)."""
     issues: List[LintIssue] = []
-    if re.match(r"cd\s+\\\\[^\\]+\\", stripped, re.IGNORECASE):
+    if re.match(
+        r"^(?:@?(?:cd|chdir))\b(?:\s+/d\b)?\s+\"?\\\\[^\\\s\"]+\\",
+        stripped,
+        re.IGNORECASE,
+    ):
         issues.append(
             LintIssue(
                 line_number=line_num,

@@ -1,0 +1,8 @@
+{
+  "config": {},
+  "description": "A literal FOR list defines the names it assigns (E006 negative)",
+  "lines": {},
+  "must_not": ["E006"],
+  "rules": [],
+  "tags": ["syntax"]
+}

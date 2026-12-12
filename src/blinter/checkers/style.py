@@ -111,7 +111,7 @@ def _check_style_issues(
         )
 
     # S014: Long parameter list affects readability
-    call_match = re.match(r"call\s+:[A-Z0-9_]+\s+(.*)", stripped, re.IGNORECASE)
+    call_match = re.match(r"call\s*:[A-Z0-9_]+\s+(.*)", stripped, re.IGNORECASE)
     if call_match:
         param_string: str = call_match.group(1)
         separator_pos: int = _find_unquoted_separator(param_string)

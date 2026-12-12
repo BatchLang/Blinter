@@ -78,21 +78,18 @@ def _load_general_settings(
             f"(must be 1-{MAX_LINE_LENGTH})"
         )
     config.max_line_length = max_line_length
-    try:
-        max_scan_files = _read_int(
-            general, config_file, "max_scan_files", MAX_SCAN_FILES
+    max_scan_files = _read_int(general, config_file, "max_scan_files", MAX_SCAN_FILES)
+    if max_scan_files <= 0:
+        logger.error(
+            "Invalid max_scan_files %s in %s (must be positive)",
+            max_scan_files,
+            config_file,
         )
-    except ConfigError:
-        logger.warning("Invalid max_scan_files value in %s, using default", config_file)
-    else:
-        if max_scan_files > 0:
-            config.max_scan_files = max_scan_files
-        else:
-            logger.warning(
-                "Invalid max_scan_files %s in %s (must be positive), using default",
-                max_scan_files,
-                config_file,
-            )
+        raise ConfigError(
+            f"{config_file} [general] max_scan_files: "
+            f"Invalid max_scan_files {max_scan_files} in config (must be positive)"
+        )
+    config.max_scan_files = max_scan_files
     config.follow_calls = _read_bool(general, config_file, "follow_calls", False)
 
     severity_str = general.get("min_severity", "").strip()
@@ -210,7 +207,10 @@ def load_config(
 
     try:
         parser = configparser.ConfigParser()
-        parser.read(config_file, encoding="utf-8-sig")
+        read_files = parser.read(config_file, encoding="utf-8-sig")
+        if not read_files:
+            logger.error("Could not read configuration from %s", config_file)
+            raise ConfigError(f"{config_file}: could not read configuration")
 
         _load_general_settings(config, parser, config_file)
         _load_rule_settings(config, parser)

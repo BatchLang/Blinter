@@ -856,7 +856,8 @@ rules:
 - code: SEC008
   name: Plain text credentials detected
   severity: SECURITY
-  explanation: Hardcoded passwords and credentials in scripts pose serious security risks
+  explanation: A SET name that is exactly password, pwd, passwd, apikey, api_key, secret, or
+    token is a hardcoded credential. A longer name such as token_count is not.
   recommendation: Use secure credential storage or prompt for credentials at runtime
   checker: regex
 - code: SEC009
@@ -870,13 +871,15 @@ rules:
 - code: SEC010
   name: Sensitive information in ECHO output
   severity: SECURITY
-  explanation: ECHO statements may display sensitive information in console or log files
+  explanation: ECHO of a credential variable, or of keyword=value, can expose a secret. A
+    prompt that only mentions the word does not.
   recommendation: Avoid echoing passwords, API keys, or other sensitive data
   checker: regex
 - code: SEC011
   name: Unvalidated path traversal
   severity: SECURITY
-  explanation: Path operations may allow directory traversal attacks with .. sequences
+  explanation: A cd, copy, move, or del path that combines .. with a parameter or variable
+    can leave the intended directory. A literal parent path such as cd .. does not.
   recommendation: Validate paths and remove .. sequences before file operations
   checker: regex
 - code: SEC012
@@ -989,7 +992,8 @@ rules:
 - code: W004
   name: Potential infinite loop
   severity: WARNING
-  explanation: Loop construct may run infinitely without proper exit conditions
+  explanation: A backward GOTO with no nearby exit (IF to another label, CHOICE, EXIT, a
+    counter, or a SHIFT empty-argument test) may loop forever.
   recommendation: Add counter variables or proper exit conditions to prevent infinite loops
   checker: regex
 - code: W005
@@ -1136,8 +1140,8 @@ rules:
 - code: W028
   name: Errorlevel handling difference between .bat/.cmd
   severity: WARNING
-  explanation: Commands like APPEND, DPATH, FTYPE, SET, PATH, ASSOC handle errorlevel differently in .bat
-    vs .cmd files
+  explanation: When a .bat file uses SET, PATH, PROMPT, ASSOC, FTYPE, APPEND, or DPATH and
+    later tests ERRORLEVEL, that test does not see the same value a .cmd file would.
   recommendation: Use .cmd extension for consistent errorlevel behavior with these commands
   checker: regex
 - code: W029

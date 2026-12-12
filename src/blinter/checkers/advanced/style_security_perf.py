@@ -5,6 +5,7 @@ from typing import (
     Dict,
     List,
     Optional,
+    Set,
     Tuple,
     cast,
 )
@@ -67,6 +68,10 @@ _REDIRECT_MACRO_VARS: frozenset[str] = frozenset(
 
 
 _SEC011_PATH_OP_PATTERN = re.compile(r"\b(cd|copy|move|del)\b", re.IGNORECASE)
+_SEC011_USER_PATH_RE = re.compile(
+    r"%(?:~[a-zA-Z]*)?\d|%\*|%[A-Za-z_][A-Za-z0-9_]*%|![A-Za-z_][A-Za-z0-9_]*!",
+    re.IGNORECASE,
+)
 _SEC012_TEMP_FILE_PATTERN = re.compile(
     r"(%temp%|%tmp%|\\temp\\|\bc:\\temp\\).*\.(tmp|bat|cmd|exe)\b"
     r"|\.(tmp|bat|cmd|exe)\b.*(%temp%|%tmp%|\\temp\\|\bc:\\temp\\)",
@@ -75,10 +80,16 @@ _SEC012_TEMP_FILE_PATTERN = re.compile(
 
 
 def _has_path_traversal_risk(stripped: str) -> bool:
-    """Return True when a line uses .. with a path-operation command."""
+    """Return True when a path command combines ``..`` with a user path.
+
+    A literal parent path such as ``cd ..`` is ordinary batch. ``..`` next to
+    ``%~1``, ``%VAR%``, or ``!VAR!`` is the traversal risk.
+    """
     if ".." not in stripped or _is_comment_line(stripped):
         return False
-    return _SEC011_PATH_OP_PATTERN.search(stripped) is not None
+    if _SEC011_PATH_OP_PATTERN.search(stripped) is None:
+        return False
+    return _SEC011_USER_PATH_RE.search(stripped) is not None
 
 
 def _has_unsafe_temp_creation(stripped: str) -> bool:
@@ -830,11 +841,16 @@ def _is_safe_command_injection(stripped: str) -> bool:
     return _is_safe_file_redirection_only(stripped)
 
 
-def _check_enhanced_security_rules(lines: List[str]) -> List[LintIssue]:
+def _check_enhanced_security_rules(
+    lines: List[str], skip_lines: Optional[Set[int]] = None
+) -> List[LintIssue]:
     """Check for enhanced security issues (SEC011-SEC013)."""
     issues: List[LintIssue] = []
+    ignored = skip_lines or set()
 
     for i, line in enumerate(lines, start=1):
+        if i in ignored:
+            continue
         stripped = line.strip()
 
         # Check for path traversal (SEC011)

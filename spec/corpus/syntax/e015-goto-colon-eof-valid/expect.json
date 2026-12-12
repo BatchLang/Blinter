@@ -1,13 +1,9 @@
 {
   "config": {},
-  "description": "GOTO :EOF with its colon (E015 negative)",
+  "description": "goto :eof and goto:eof both have the required colon (E015 negative)",
   "lines": {},
-  "must_not": [
-    "E015"
-  ],
+  "must_not": ["E015", "E002"],
   "oracle": "skip",
   "rules": [],
-  "tags": [
-    "syntax"
-  ]
+  "tags": ["syntax"]
 }

@@ -1,6 +1,6 @@
 {
   "config": {},
-  "description": "SET /P dataflow still runs when line 1 is an embedded header",
+  "description": "The <# :batch body runs as batch, so SET /P dataflow is still SEC001",
   "lines": {
     "3": [
       "SEC001"

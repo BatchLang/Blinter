@@ -202,13 +202,17 @@ def generate_patterns_text() -> str:
     sections.append("")
     sections.append(
         "CREDENTIAL_PATTERNS = [\n"
-        '    rf"{keyword}\\s*=\\s*[\\"\\\']?[^\\s\\"\']+[\\"\\\']?" '
+        '    rf"(?<![A-Za-z0-9_]){keyword}(?![A-Za-z0-9_])\\s*=" '
         "for keyword in SENSITIVE_KEYWORDS\n"
         "]"
     )
     sections.append("")
     sections.append(
-        'SENSITIVE_ECHO_PATTERNS = [rf"echo.*{keyword}" for keyword in SENSITIVE_KEYWORDS]'
+        "SENSITIVE_ECHO_PATTERNS = [\n"
+        '    rf"\\becho\\b[^\\r\\n]*(?:%{keyword}%|!{keyword}!|'
+        '(?<![A-Za-z0-9_]){keyword}(?![A-Za-z0-9_])\\s*=)" '
+        "for keyword in SENSITIVE_KEYWORDS\n"
+        "]"
     )
     sections.append("")
     sections.append(

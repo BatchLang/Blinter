@@ -11,18 +11,47 @@ _BATCH_SUFFIXES = frozenset({".bat", ".cmd"})
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 
+def _path_text(path: Path | str) -> str:
+    """Return a path string with forward slashes folded to backslashes."""
+    return os.fspath(path).replace("/", "\\")
+
+
 def is_unc_path(path: Path | str) -> bool:
     """Return True for a UNC path, including ``\\\\?\\UNC\\`` forms.
 
-    ``Path.resolve`` on Windows calls ``GetFinalPathNameByHandle``, which opens
-    the path. Callers must reject these strings before resolve or exists.
+    The ``UNC`` prefix is matched case-insensitively. ``Path.resolve`` on
+    Windows calls ``GetFinalPathNameByHandle``, which opens the path. Callers
+    must reject these strings before resolve or exists.
     """
-    text = os.fspath(path).replace("/", "\\")
-    if text.startswith("\\\\?\\UNC\\") or text.startswith("\\\\.\\UNC\\"):
+    lower = _path_text(path).lower()
+    if lower.startswith("\\\\?\\unc\\") or lower.startswith("\\\\.\\unc\\"):
         return True
-    if text.startswith("\\\\?\\") or text.startswith("\\\\.\\"):
+    if lower.startswith("\\\\?\\") or lower.startswith("\\\\.\\"):
         return False
-    return text.startswith("\\\\")
+    return lower.startswith("\\\\")
+
+
+def is_device_path(path: Path | str) -> bool:
+    """Return True for ``\\\\.\\`` devices and non-drive ``\\\\?\\`` paths.
+
+    ``\\\\?\\C:\\`` is an extended drive path and may be resolved. ``\\\\.\\pipe``
+    and ``\\\\?\\Volume{...}`` must not be opened.
+    """
+    if is_unc_path(path):
+        return False
+    text = _path_text(path)
+    lower = text.lower()
+    if lower.startswith("\\\\.\\"):
+        return True
+    if not lower.startswith("\\\\?\\"):
+        return False
+    rest = text[4:]
+    return not (len(rest) >= 2 and rest[0].isalpha() and rest[1] == ":")
+
+
+def refuses_open(path: Path | str) -> bool:
+    """Return True when the path must not be resolved or tested for existence."""
+    return is_unc_path(path) or is_device_path(path)
 
 
 def _is_reparse_directory(path: Path) -> bool:
@@ -57,8 +86,8 @@ def _resolved_is_under_root(resolved: Path, root_resolved: Path) -> bool:
 def is_path_under_root(path: Path, root: Path) -> bool:
     """Return True when path resolves inside root without symlink escape."""
     try:
-        if is_unc_path(path) or is_unc_path(root):
-            raise ValueError("UNC path")
+        if refuses_open(path) or refuses_open(root):
+            raise ValueError("path was not opened")
         root_resolved = root.resolve()
         candidate = path if path.is_absolute() else Path.cwd() / path
         resolved = candidate.resolve()
@@ -120,6 +149,11 @@ def find_batch_files(
         ValueError: If path is not a file or directory
     """
     path_obj = Path(path)
+
+    if refuses_open(path_obj):
+        raise ValueError(
+            f"Path was not opened: '{path}'. UNC and device paths are not scanned."
+        )
 
     if not path_obj.exists():
         raise FileNotFoundError(f"Path not found: {path}")

@@ -260,10 +260,8 @@ follow_calls = true
                 except (OSError, PermissionError):
                     pass
 
-    def test_load_config_invalid_max_scan_files_keeps_default(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """Invalid max_scan_files in INI logs a warning and keeps the default."""
+    def test_load_config_invalid_max_scan_files_raises(self) -> None:
+        """A non-positive max_scan_files is a configuration error."""
         config_content = """
 [general]
 max_scan_files = -1
@@ -276,17 +274,20 @@ max_scan_files = -1
             config_file.close()
 
             try:
-                with caplog.at_level("WARNING"):
-                    config = load_config(config_file.name)
-                assert config.max_scan_files == 1000
-                assert any(
-                    "max_scan_files" in record.message for record in caplog.records
-                )
+                with pytest.raises(ConfigError, match="max_scan_files"):
+                    load_config(config_file.name)
             finally:
                 try:
                     os.unlink(config_file.name)
                 except (OSError, PermissionError):
                     pass
+
+    def test_existing_unreadable_config_raises(self, tmp_path: Path) -> None:
+        """A blinter.ini that exists but cannot be read is an error."""
+        config_dir = tmp_path / "blinter.ini"
+        config_dir.mkdir()
+        with pytest.raises(ConfigError):
+            load_config(config_dir)
 
     def test_load_config_unknown_rule_code_warns(
         self, caplog: pytest.LogCaptureFixture

@@ -1,11 +1,8 @@
 {
   "config": {},
-  "description": "JScript polyglot body after */ is skipped; batch cscript interior is still linted",
+  "description": "JScript after */ is skipped. The batch exit inside the polyglot is still linted",
   "lines": {
-    "4": [
-      "E008"
-    ],
-    "7": [
+    "5": [
       "E008"
     ]
   },

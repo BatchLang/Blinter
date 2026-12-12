@@ -621,22 +621,33 @@ class TestSecurityIssueChecking:
             sec008_issues = [i for i in issues if i.rule.code == "SEC008"]
             assert len(sec008_issues) == 1
 
+    def test_credential_patterns_ignore_longer_names(self) -> None:
+        """A credential word inside a longer SET name is not SEC008."""
+        for line in ("set foo_token=bar", "set mypwd=C:\\", "set token_count=1"):
+            issues = _check_security_issues(line, 1)
+            assert not any(issue.rule.code == "SEC008" for issue in issues)
+
     def test_sensitive_echo_patterns(self) -> None:
         """Test sensitive information in ECHO detection."""
-        test_cases = [
+        firing = [
             "echo Your password is %PASSWORD%",
             "echo pwd: %PWD%",
-            "echo passwd value",
             "echo apikey=123",
+        ]
+        for line in firing:
+            issues = _check_security_issues(line, 1)
+            sec010_issues = [i for i in issues if i.rule.code == "SEC010"]
+            assert len(sec010_issues) == 1
+        quiet = [
+            "echo passwd value",
             "echo api_key value",
             "echo secret code",
             "echo token info",
+            "echo Enter password:",
         ]
-        for line in test_cases:
+        for line in quiet:
             issues = _check_security_issues(line, 1)
-            # May also trigger SEC008 (credential patterns) for some cases
-            sec010_issues = [i for i in issues if i.rule.code == "SEC010"]
-            assert len(sec010_issues) == 1
+            assert not any(issue.rule.code == "SEC010" for issue in issues)
 
     def test_credential_patterns_skip_comments_and_safe_context(self) -> None:
         """SEC008/SEC010 must not flag REM or :: documentation lines."""
@@ -2376,6 +2387,16 @@ class TestGlobalChecks:
         # Should also include common environment variables
         assert "PATH" in variables
         assert "TEMP" in variables
+        remarks = _collect_set_variables(
+            ["REM set FOO=1", "echo set BAR=1", "echo x & set BAZ=1"]
+        )
+        assert "FOO" not in remarks
+        assert "BAR" not in remarks
+        assert "BAZ" in remarks
+        dynamic = _collect_set_variables(['for %%a in (FOO BAR) do set "%%~a=value"'])
+        assert "FOO" in dynamic
+        assert "BAR" in dynamic
+        assert "__DYNAMIC_VARS__" not in dynamic
 
     def test_check_undefined_variables(self) -> None:
         """Test undefined variable detection."""
@@ -5131,6 +5152,38 @@ class TestSuppressionCommentParsing:
         )
         assert suppressions[2] == {"SEC008"}
 
+    def test_reason_after_code_still_suppresses(self) -> None:
+        """Words after a rule code are a reason, not extra codes."""
+        suppressions = _parse_suppression_comments(
+            ["REM LINT:IGNORE E009 because quotes\n", 'echo "odd\n']
+        )
+        assert suppressions[2] == {"E009"}
+
+    def test_reason_alone_suppresses_nothing(self) -> None:
+        """A directive with no rule code suppresses nothing."""
+        suppressions = _parse_suppression_comments(
+            ["REM LINT:IGNORE because quotes\n", "echo x\n"]
+        )
+        assert 2 not in suppressions
+
+    def test_unknown_code_warns_and_suppresses_nothing(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A code-shaped token that is not a rule is a warning."""
+        with caplog.at_level("WARNING"):
+            suppressions = _parse_suppression_comments(
+                ["REM LINT:IGNORE E09\n", "echo x\n"]
+            )
+        assert not suppressions.get(2)
+        assert any("E09" in record.message for record in caplog.records)
+
+    def test_even_caret_ampersand_starts_a_directive(self) -> None:
+        """^^& is a separator, so the remark after it is a real directive."""
+        suppressions = _parse_suppression_comments(
+            ["echo hi^^& rem LINT:IGNORE-LINE E009\n"]
+        )
+        assert suppressions[1] == {"E009"}
+
     @pytest.mark.parametrize(
         ("directive", "suppressed"),
         [
@@ -5349,7 +5402,9 @@ class TestAdvancedSecurityPerformanceRules:
     def test_sec011_flags_path_traversal(self) -> None:
         """SEC011 triggers when path operations contain .."""
 
-        issues = _check_enhanced_security_rules(["@echo off\n", "cd ..\\windows\n"])
+        issues = _check_enhanced_security_rules(
+            ["@echo off\n", 'del "%~1\\..\\..\\secret"\n']
+        )
         codes = {issue.rule.code for issue in issues}
         assert "SEC011" in codes
 
@@ -5367,6 +5422,14 @@ class TestAdvancedSecurityPerformanceRules:
 
         issues = _check_enhanced_security_rules(
             ["@echo off\n", "set abcd=..\\windows\n"]
+        )
+        codes = {issue.rule.code for issue in issues}
+        assert "SEC011" not in codes
+
+    def test_sec011_ignores_literal_parent(self) -> None:
+        """A literal parent path is not a traversal finding."""
+        issues = _check_enhanced_security_rules(
+            ["@echo off\n", "cd ..\n", "echo cd ..\n", "copy ..\\a b\n"]
         )
         codes = {issue.rule.code for issue in issues}
         assert "SEC011" not in codes
@@ -5495,6 +5558,29 @@ class TestEmbeddedScriptEdgeCases:
         assert 2 in skip_lines
         assert 3 in skip_lines
         assert 4 in skip_lines
+        assert 5 not in skip_lines
+
+    def test_echo_hash_does_not_skip_following_lines(self) -> None:
+        """<# inside ECHO does not hide the rest of the file."""
+        lines = ["@echo off", "echo Use <# here", "echo next"]
+        skip_lines = _detect_embedded_script_blocks(lines)
+        assert 2 not in skip_lines
+        assert 3 not in skip_lines
+
+    def test_powershell_if_dollar_stays_in_block(self) -> None:
+        """if ($x) and Set-StrictMode stay inside an embedded payload."""
+        lines = [
+            "@echo off",
+            "exit /b 0",
+            ":payload",
+            "Set-StrictMode -Version 2.0",
+            "if ($opt) {",
+            "    $name = 1",
+            "}",
+        ]
+        skip_lines = _detect_embedded_script_blocks(lines)
+        assert 2 not in skip_lines
+        assert {4, 5, 6, 7}.issubset(skip_lines)
 
     def test_label_resets_embedded_block_state(self) -> None:
         """Batch labels after embedded blocks resume batch linting."""

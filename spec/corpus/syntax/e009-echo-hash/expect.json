@@ -1,0 +1,8 @@
+{
+  "config": {},
+  "description": "<# inside ECHO does not skip the following batch line",
+  "lines": {"3": ["E009"]},
+  "must_not": [],
+  "rules": ["E009"],
+  "tags": ["syntax"]
+}

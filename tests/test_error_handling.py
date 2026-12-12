@@ -23,7 +23,12 @@ from blinter.checkers.security import _check_security_issues
 from blinter.checkers.syntax import _check_syntax_errors
 from blinter.checkers.warnings import _check_warning_issues
 from blinter.constants import ABSOLUTE_MAX_LINE_LENGTH, MAX_LINE_LENGTH
-from blinter.io.discovery import is_path_under_root, is_unc_path
+from blinter.io.discovery import (
+    is_device_path,
+    is_path_under_root,
+    is_unc_path,
+    refuses_open,
+)
 from blinter.io.encoding import _detect_line_endings
 from blinter.rules.registry import RULES
 from tests.conftest import patch_valid_encoding_path
@@ -642,8 +647,19 @@ class TestDiscoverySandbox:
         unc = Path(r"\\192.0.2.1\share\script.bat")
         assert is_unc_path(unc) is True
         assert is_unc_path(r"\\?\UNC\192.0.2.1\share\script.bat") is True
+        assert is_unc_path(r"\\?\unc\192.0.2.1\share\script.bat") is True
+        assert is_unc_path(r"\\.\UNC\192.0.2.1\share\script.bat") is True
         assert is_unc_path(r"\\?\C:\script.bat") is False
+        assert is_device_path(r"\\.\pipe\name.bat") is True
+        assert refuses_open(r"\\.\pipe\name.bat") is True
         assert is_path_under_root(unc, tmp_path) is False
+        assert (
+            is_path_under_root(Path(r"\\?\unc\192.0.2.1\share\script.bat"), tmp_path)
+            is False
+        )
+        assert is_path_under_root(Path(r"\\.\pipe\name.bat"), tmp_path) is False
+        with pytest.raises(ValueError, match="was not opened"):
+            find_batch_files(r"\\.\pipe\name.bat")
 
     def test_directory_walk_does_not_follow_junction(self, tmp_path: Path) -> None:
         """A directory junction is not walked into another tree."""

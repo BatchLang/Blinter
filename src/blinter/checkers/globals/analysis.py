@@ -7,6 +7,8 @@ from typing import (
     DefaultDict,
     Dict,
     List,
+    Optional,
+    Set,
     Tuple,
 )
 
@@ -26,7 +28,11 @@ from blinter.rules.helpers import _add_issue
 from blinter.rules.registry import RULES
 
 
-def _check_global_style_rules(lines: List[str], file_path: str) -> List[LintIssue]:
+def _check_global_style_rules(
+    lines: List[str],
+    file_path: str,
+    skip_lines: Optional[Set[int]] = None,
+) -> List[LintIssue]:
     """Check global style rules that apply to the entire file."""
     issues: List[LintIssue] = []
 
@@ -68,7 +74,7 @@ def _check_global_style_rules(lines: List[str], file_path: str) -> List[LintIssu
     issues.extend(_check_goto_colon_consistency(lines))
 
     # S010: Unused labels
-    issues.extend(_check_unused_labels(lines))
+    issues.extend(_check_unused_labels(lines, skip_lines))
 
     return issues
 
@@ -123,16 +129,20 @@ def _check_goto_colon_consistency(  # pylint: disable=too-many-locals
     return issues
 
 
-def _check_new_global_rules(lines: List[str], file_path: str) -> List[LintIssue]:
+def _check_new_global_rules(
+    lines: List[str],
+    file_path: str,
+    skip_lines: Optional[Set[int]] = None,
+) -> List[LintIssue]:
     """Check for new global rules that require full file context."""
     issues: List[LintIssue] = []
 
-    issues.extend(_check_bat_cmd_differences(lines, file_path))
+    issues.extend(_check_bat_cmd_differences(lines, file_path, skip_lines))
     issues.extend(_check_advanced_global_patterns(lines, file_path))
     issues.extend(_check_code_documentation(lines))
     issues.extend(_check_setlocal_redundancy(lines))
     issues.extend(_check_error_handling_warnings(lines))
-    issues.extend(_check_infinite_loop_warnings(lines))
+    issues.extend(_check_infinite_loop_warnings(lines, skip_lines))
     issues.extend(_check_locked_file_operations(lines))
     issues.extend(_check_endlocal_before_exit(lines))
     issues.extend(_check_pushd_popd_balance(lines))
@@ -227,28 +237,60 @@ def _check_cd_without_d_switch(lines: List[str]) -> List[LintIssue]:
     return issues
 
 
-def _check_bat_cmd_differences(lines: List[str], file_path: str) -> List[LintIssue]:
+_ERRORLEVEL_TEST_RE = re.compile(
+    r"(?:if\s+(?:not\s+)?errorlevel\b|%errorlevel%|!errorlevel!)",
+    re.IGNORECASE,
+)
+
+
+_ERRORLEVEL_COMMANDS = frozenset(
+    {"append", "dpath", "ftype", "set", "path", "assoc", "prompt"}
+)
+
+
+def _bat_errorlevel_command(
+    lines: List[str], skip_lines: Optional[Set[int]]
+) -> Optional[Tuple[int, str]]:
+    """Return the SET-family command line when a later line tests ERRORLEVEL."""
+    ignored = skip_lines or set()
+    command_line = 0
+    command_name = ""
+    for i, line in enumerate(lines, start=1):
+        if i in ignored or _is_comment_line(line):
+            continue
+        stripped = line.strip().lower()
+        first_word = stripped.split()[0] if stripped.split() else ""
+        if command_line == 0 and first_word in _ERRORLEVEL_COMMANDS:
+            command_line = i
+            command_name = first_word
+        if command_line and _ERRORLEVEL_TEST_RE.search(stripped):
+            return command_line, command_name
+    return None
+
+
+def _check_bat_cmd_differences(
+    lines: List[str],
+    file_path: str,
+    skip_lines: Optional[Set[int]] = None,
+) -> List[LintIssue]:
     """Check for .bat/.cmd specific issues."""
     issues: List[LintIssue] = []
 
     # W028: .bat/.cmd errorlevel handling difference
-    file_extension = Path(file_path).suffix.lower()
-    errorlevel_commands = ["append", "dpath", "ftype", "set", "path", "assoc", "prompt"]
-
-    if file_extension == ".bat":
-        for i, line in enumerate(lines, start=1):
-            stripped = line.strip().lower()
-            first_word = stripped.split()[0] if stripped.split() else ""
-            if first_word in errorlevel_commands:
-                issues.append(
-                    LintIssue(
-                        line_number=i,
-                        rule=RULES["W028"],
-                        context=f"Command '{first_word}' handles errorlevel differently in "
-                        f".bat vs .cmd files",
-                    )
+    if Path(file_path).suffix.lower() == ".bat":
+        found = _bat_errorlevel_command(lines, skip_lines)
+        if found is not None:
+            command_line, command_name = found
+            issues.append(
+                LintIssue(
+                    line_number=command_line,
+                    rule=RULES["W028"],
+                    context=(
+                        f"Command '{command_name}' handles errorlevel differently in "
+                        ".bat vs .cmd files"
+                    ),
                 )
-                break  # Only flag once per file
+            )
 
     # W032: Missing character set declaration
     has_non_ascii = False
@@ -690,6 +732,37 @@ _EMPTY_ARG_IF = re.compile(
 )
 
 
+def _if_goto_returns_to(lowered: str, target: str) -> bool:
+    """Return True when this line's GOTO jumps back to ``target``."""
+    match = re.search(r"\bgoto(?::|\s+)(:?\S+)", lowered, re.IGNORECASE)
+    if match is None:
+        return False
+    raw = match.group(1)
+    if not isinstance(raw, str):
+        return False
+    destination = raw.lower().lstrip(":")
+    return destination == target.lower().lstrip(":")
+
+
+def _context_has_loop_exit(context_lines: List[str], target: str) -> bool:
+    """Return True when a backward GOTO has a nearby way out of the loop.
+
+    An ``IF`` that itself jumps to ``target`` is the loop, not an exit.
+    ``IF`` to another label, ``CHOICE``, and ``EXIT`` are exits.
+    """
+    if _context_has_shift_exit_guard(context_lines):
+        return True
+    for ctx in context_lines:
+        lower = ctx.lower()
+        if "set /a" in lower or "counter" in lower:
+            return True
+        if re.search(r"\bchoice\b", lower) or re.search(r"\bexit\b", lower):
+            return True
+        if re.search(r"\bif\b", lower) and not _if_goto_returns_to(lower, target):
+            return True
+    return False
+
+
 def _context_has_shift_exit_guard(context_lines: List[str]) -> bool:
     """Return True when a nearby shift loop exits on an empty argument."""
     has_shift = False
@@ -704,12 +777,17 @@ def _context_has_shift_exit_guard(context_lines: List[str]) -> bool:
     return False
 
 
-def _check_infinite_loop_warnings(lines: List[str]) -> List[LintIssue]:
+def _check_infinite_loop_warnings(
+    lines: List[str], skip_lines: Optional[Set[int]] = None
+) -> List[LintIssue]:
     """Check for potential infinite loops (W004)."""
     issues: List[LintIssue] = []
     label_lines = _collect_label_line_numbers(lines)
+    ignored = skip_lines or set()
 
     for i, line in enumerate(lines, start=1):
+        if i in ignored:
+            continue
         for _raw, target in _iter_goto_label_refs(line):
             target_line = label_lines.get(target)
             if target_line is None:
@@ -718,11 +796,7 @@ def _check_infinite_loop_warnings(lines: List[str]) -> List[LintIssue]:
             if target_line >= i:
                 continue
             context_lines = lines[max(0, i - 5) : min(len(lines), i + 5)]
-            has_exit_guard = _context_has_shift_exit_guard(context_lines) or any(
-                "set /a" in ctx.lower() or "counter" in ctx.lower()
-                for ctx in context_lines
-            )
-            if not has_exit_guard:
+            if not _context_has_loop_exit(context_lines, target):
                 issues.append(
                     LintIssue(
                         line_number=i,

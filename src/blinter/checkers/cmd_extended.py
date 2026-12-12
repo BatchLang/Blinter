@@ -1172,11 +1172,16 @@ def _sec001_uses_on_part(
         )
 
 
-def check_sec001_setp_dataflow(lines: List[str]) -> List[LintIssue]:
+def check_sec001_setp_dataflow(
+    lines: List[str], skip_lines: Optional[Set[int]] = None
+) -> List[LintIssue]:
     """SEC001: SET /P names later used unquoted in a command."""
     issues: List[LintIssue] = []
     pending: Dict[str, int] = {}
+    ignored = skip_lines or set()
     for line_num, line in enumerate(lines, 1):
+        if line_num in ignored:
+            continue
         stripped = line.strip()
         if not stripped or _is_comment_line(stripped):
             continue

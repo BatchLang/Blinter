@@ -8,7 +8,7 @@ _COMPILED_SETLOCAL_DISABLE = re.compile(
 
 _COMPILED_SET_PATTERN = re.compile(r"\bset\s+", re.IGNORECASE)
 
-_COMPILED_GOTO_PATTERN = re.compile(r"goto\s+(:?\S+)", re.IGNORECASE)
+_COMPILED_GOTO_PATTERN = re.compile(r"goto(?:\s+(:?\S+)|:(\S+))", re.IGNORECASE)
 
 _COMPILED_VAR_EXPANSION = re.compile(r"%[^%]+%|!\w+!")
 
@@ -100,9 +100,10 @@ BATCH_INDICATORS: List[str] = [
     r"^set\s+[A-Z_]+=",
     r"^if\s+",
     r"^FOR\s+",
-    r"^goto\s+",
+    r"^goto(?:\s|:)",
     r"^call\s+",
-    r"^exit\s+",
+    r"^call:",
+    r"^exit(?:\s|/)",
     r"^pause\s*$",
     r"^timeout\s+",
     r"^@?cscript(?:\.exe)?(?:\s|/|$)",

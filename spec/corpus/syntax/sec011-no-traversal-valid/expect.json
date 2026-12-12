@@ -1,13 +1,9 @@
 {
   "config": {},
-  "description": "A path without parent-directory sequences (SEC011 negative)",
+  "description": "Literal parent paths are not SEC011",
   "lines": {},
-  "must_not": [
-    "SEC011"
-  ],
+  "must_not": ["SEC011"],
   "oracle": "skip",
   "rules": [],
-  "tags": [
-    "syntax"
-  ]
+  "tags": ["syntax"]
 }

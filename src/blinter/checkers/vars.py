@@ -81,6 +81,7 @@ def _check_undefined_variables(
     lines: List[str],
     set_vars: Set[str],
     called_scripts_vars: Optional[Dict[int, Set[str]]] = None,
+    skip_lines: Optional[Set[int]] = None,
 ) -> List[LintIssue]:
     """
     Check for usage of undefined variables with position-aware tracking.
@@ -108,6 +109,8 @@ def _check_undefined_variables(
     macro_temp_pattern = re.compile(r"^[A-Z]\d+$")
 
     for i, line in enumerate(lines, start=1):
+        if skip_lines is not None and i in skip_lines:
+            continue
         # cmd.exe expands %VAR% on a comment line, but not !VAR!
         is_comment = _is_comment_line(line)
 

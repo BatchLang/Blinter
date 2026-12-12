@@ -20,6 +20,7 @@ from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import (
     _command_body,
+    _command_segments,
     _is_blank_or_comment,
     _is_endlocal_command,
     _is_setlocal_command,
@@ -33,15 +34,18 @@ from blinter.parsing.context import (
     label_line_key,
 )
 from blinter.rules.helpers import _add_issue
+from blinter.rules.registry import RULES
 
 _LABEL_TARGET_PATTERN = re.compile(
-    r"\b(?:call|goto)\s+(:\S+)",
+    r"\b(?:call\s*:|goto(?:\s+:?|:))(\S+)",
     re.IGNORECASE,
 )
 # ASCII-only case folding: str.upper() maps ı to I and ſ to S, so a look-alike
 # directive would suppress rules that neither a reader nor a search would see.
+# An even run of carets before & is a separator (^^&). A single caret escapes it.
 _SUPPRESSION_DIRECTIVE = re.compile(
-    r"(?:^|(?<!\^)&\s*)@?(?:rem\s|::)\s*lint:ignore(-line)?(?=\s|$)(.*)$",
+    r"(?:^|(?:(?<!\^)(?:\^\^)*)&\s*)@?(?:rem\s|::)\s*"
+    r"lint:ignore(-line)?(?=\s|$)(.*)$",
     re.IGNORECASE | re.ASCII,
 )
 _SUPPRESSION_CODE = re.compile(r"^[A-Za-z]+[0-9]+$", re.ASCII)
@@ -220,53 +224,84 @@ def _is_in_subroutine_context(
 _SET_VAR_NAME = r"[A-Za-z0-9_@]+"
 # CALL :label varname — first argument names a variable set via SET "%1=" in :label
 _CALL_LABEL_VAR_PATTERN = re.compile(
-    rf"\bcall\s+:\w+\s+({_SET_VAR_NAME})\b",
+    rf"\bcall\s*:\w+\s+({_SET_VAR_NAME})\b",
+    re.IGNORECASE,
+)
+_DYNAMIC_SET_RE = re.compile(r'\bset\s+"%%~([a-zA-Z])=', re.IGNORECASE)
+_FOR_LITERAL_RE = re.compile(
+    r"\bfor\s+%%([a-zA-Z])\s+in\s*\(([^)]*)\)",
     re.IGNORECASE,
 )
 
 
-def _collect_set_variables(lines: List[str]) -> Set[str]:
-    """Collect all variables that are set in the script."""
-    set_vars: Set[str] = set()
+def _set_assignment_patterns() -> List[str]:
+    """Return SET patterns that capture the assigned name."""
     vn = _SET_VAR_NAME
+    return [
+        rf"\bset\s+({vn})=",
+        rf'\bset\s+"({vn})=',
+        rf"\bset\s+/p\s+({vn})=",
+        rf'\bset\s+/p\s+"({vn})=',
+        rf"\bset\s+/a\s+({vn})=",
+        rf'\bset\s+/a\s+"({vn})=',
+        rf"\bset\s+/a\s+({vn})[+\-*/%]?=",
+        rf'\bset\s+/a\s+"({vn})[+\-*/%]?=',
+    ]
+
+
+def _add_sets_from_text(text: str, set_vars: Set[str]) -> None:
+    """Record variable names assigned by SET or CALL :label in one segment."""
+    for pattern in _set_assignment_patterns():
+        for set_match in re.finditer(pattern, text, re.IGNORECASE):
+            set_vars.add(str(set_match.group(1)).upper())
+    for call_match in _CALL_LABEL_VAR_PATTERN.finditer(text):
+        set_vars.add(str(call_match.group(1)).upper())
+
+
+def _add_literal_for_names(
+    lines: List[str], letters: Set[str], set_vars: Set[str]
+) -> None:
+    """Define names from ``for %%a in (FOO BAR) do set "%%~a=value"``.
+
+    A list that itself expands (``%`` or ``!``) does not name variables, and
+    it does not turn off undefined-variable checks for the rest of the file.
+    """
+    if not letters:
+        return
     for line in lines:
-        # Match different SET patterns, including quoted variable names
-        # Use re.search instead of re.match to find SET commands anywhere in the line
-        # This handles cases like: if not defined VAR set "VAR=value"
-        patterns = [
-            rf"\bset\s+({vn})=",  # Regular set: set VAR=value
-            rf'\bset\s+"({vn})=',  # Quoted set: set "VAR=value"
-            rf"\bset\s+/p\s+({vn})=",  # Set with prompt: set /p VAR=
-            rf'\bset\s+/p\s+"({vn})=',  # Quoted set with prompt: set /p "VAR="
-            rf"\bset\s+/a\s+({vn})=",  # Arithmetic set: set /a VAR=
-            rf'\bset\s+/a\s+"({vn})=',  # Quoted arithmetic set: set /a "VAR="
-            rf"\bset\s+/a\s+({vn})[+\-*/%]?=",  # Compound: set /a VAR+=1
-            rf'\bset\s+/a\s+"({vn})[+\-*/%]?=',  # Quoted compound set /a
-        ]
+        for match in _FOR_LITERAL_RE.finditer(line):
+            letter = str(match.group(1)).lower()
+            if letter not in letters:
+                continue
+            inner = str(match.group(2))
+            if "%" in inner or "!" in inner:
+                logger.debug(
+                    "FOR %%%%~%s list is expanded; not treating it as literal names",
+                    letter,
+                )
+                continue
+            for token in inner.split():
+                if re.fullmatch(r"[A-Za-z0-9_@]+", token):
+                    set_vars.add(token.upper())
 
-        stripped_line = line.strip()
-        for pattern in patterns:
-            for set_match in re.finditer(pattern, stripped_line, re.IGNORECASE):
-                var_name_text: str = set_match.group(1)
-                set_vars.add(var_name_text.upper())
 
-        for call_match in _CALL_LABEL_VAR_PATTERN.finditer(stripped_line):
-            set_vars.add(str(call_match.group(1)).upper())
-
-        # Handle dynamic variable assignments in FOR loops: set "%%~b=value"
-        # Example: for %%a in (list) do (set "%%~a=value")
-        dynamic_set_match = re.search(
-            r'\bset\s+"%%~[a-zA-Z]=', line.strip(), re.IGNORECASE
-        )
-        if dynamic_set_match:
-            # When we see dynamic variable assignment, we need to look for what values
-            # the FOR loop might iterate over to determine variable names
-            # For now, mark this as a script that uses dynamic variables
-            # and be more lenient with undefined variable warnings
-            set_vars.add("__DYNAMIC_VARS__")
-
+def _collect_set_variables(
+    lines: List[str], skip_lines: Optional[Set[int]] = None
+) -> Set[str]:
+    """Collect variables set by executable commands, not remarks or ECHO."""
+    set_vars: Set[str] = set()
+    dynamic_letters: Set[str] = set()
+    ignored = skip_lines or set()
+    for index, line in enumerate(lines, start=1):
+        if index in ignored:
+            continue
+        for segment in _command_segments(line):
+            _add_sets_from_text(segment, set_vars)
+            dynamic = _DYNAMIC_SET_RE.search(segment)
+            if dynamic is not None:
+                dynamic_letters.add(str(dynamic.group(1)).lower())
+    _add_literal_for_names(lines, dynamic_letters, set_vars)
     set_vars.update(BUILTIN_VARS)
-
     return set_vars
 
 
@@ -287,20 +322,30 @@ def _collect_empty_assigned_variables(lines: List[str]) -> Set[str]:
 
 
 def _suppression_codes(rest: str, line_number: int) -> Set[str]:
-    """Return ASCII rule codes from a directive, skipping malformed tokens."""
+    """Return rule codes, stopping at the first token that is a reason.
+
+    A token that looks like a code but is not a known rule is skipped and
+    logged. ``E009 because quotes`` suppresses E009. ``because quotes``
+    suppresses nothing.
+    """
     codes: Set[str] = set()
-    for raw_code in rest.split(","):
-        code = raw_code.strip()
-        if not code:
-            continue
-        if _SUPPRESSION_CODE.fullmatch(code) is None:
+    for raw_code in rest.replace(",", " ").split():
+        if _SUPPRESSION_CODE.fullmatch(raw_code) is None:
             logger.debug(
-                "Ignoring non-ASCII or malformed suppression code %r on line %d",
-                code,
+                "Suppression reason on line %d starts at %r",
+                line_number,
+                raw_code,
+            )
+            return codes
+        folded = raw_code.upper()
+        if folded not in RULES:
+            logger.warning(
+                "Unknown suppression code %s on line %d",
+                folded,
                 line_number,
             )
             continue
-        codes.add(code.upper())
+        codes.add(folded)
     return codes
 
 

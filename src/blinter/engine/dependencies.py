@@ -12,7 +12,7 @@ from typing import (
 
 from blinter.constants import MAX_FOLLOW_CALL_DEPTH, MAX_FOLLOW_CALL_FILES
 from blinter.engine.lines_cache import get_cached_lines
-from blinter.io.discovery import is_path_under_root, is_unc_path
+from blinter.io.discovery import is_path_under_root, refuses_open
 from blinter.io.encoding import _validate_and_read_file
 from blinter.logging_config import logger
 from blinter.parsing.context import _is_blank_or_comment
@@ -142,8 +142,8 @@ def _resolve_script_path(
     Returns:
         Resolved Path object, or None if resolution fails or path is outside scan_root
     """
-    if is_unc_path(script_path_str):
-        logger.debug("Skipping UNC script path: %s", script_path_str)
+    if refuses_open(script_path_str):
+        logger.debug("Skipping path that must not be opened: %s", script_path_str)
         return None
     script_path_str = script_path_str.replace("\\", "/")
     if "%~dp0" in script_path_str:
@@ -159,8 +159,8 @@ def _resolve_script_path(
         else:
             resolved = script_path
 
-    if is_unc_path(resolved):
-        logger.debug("Skipping UNC script path: %s", resolved)
+    if refuses_open(resolved):
+        logger.debug("Skipping path that must not be opened: %s", resolved)
         return None
 
     try:
@@ -437,6 +437,9 @@ def _collect_script_vars_deep(
     ctx: _TransitiveVarContext,
 ) -> Set[str]:
     """Collect SET variables from script_path and reachable callees."""
+    if refuses_open(script_path):
+        logger.debug("Skipping path that must not be opened: %s", script_path)
+        return set()
     if not (script_path.exists() and script_path.is_file()):
         logger.warning("Could not read called script %s: file not found", script_path)
         return set()
