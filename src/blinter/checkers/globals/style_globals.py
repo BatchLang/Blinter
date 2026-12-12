@@ -101,8 +101,15 @@ def _check_code_duplication(
             if is_ui_command:
                 continue
 
-            # Normalize the command for comparison
-            normalized = re.sub(r"\S+\.(txt|log|bat|cmd)", "FILE", stripped)
+            # Normalize the command for comparison. \S+ backtracks across a
+            # long token that has no dot, so skip that substitution then.
+            normalized = stripped
+            if "." in stripped:
+                normalized = re.sub(
+                    r"\S+\.(?:txt|log|bat|cmd)",
+                    "FILE",
+                    stripped,
+                )
             normalized = re.sub(r"%\w+%", "VAR", normalized)
 
             if (
