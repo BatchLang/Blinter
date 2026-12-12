@@ -433,7 +433,11 @@ def _parse_suppression_comments(lines: List[str]) -> Dict[int, Set[str]]:
 _CacheValueT = TypeVar("_CacheValueT")
 
 _PAREN_BLOCK_KEYWORDS = frozenset({"do", "in", "else", "if"})
-_DO_ELSE_RE = re.compile(r"\b(?:do|else)\b", re.IGNORECASE)
+_DO_ELSE_WORDS = frozenset({"do", "else"})
+_ECHO_OR_REM = frozenset({"echo", "rem"})
+# Same character class as \b in the pattern this scan replaced. ASCII is the
+# common path; a non-ASCII letter still counts as a word character.
+_UNICODE_WORD_CHAR = re.compile(r"\w")
 # Escaped by a joining caret. A leading space is kept, so ``if^`` / `` 1==1 (`` holds.
 _ESCAPED_JOIN_SYNTAX = frozenset('()"^')
 
@@ -468,6 +472,181 @@ def _identity_cached(
     return cached[1]
 
 
+def _is_regex_word_char(char: str) -> bool:
+    """Return True when ``char`` is a ``\\w`` character, matching ``\\b``."""
+    if char.isascii():
+        return char.isalnum() or char == "_"
+    return _UNICODE_WORD_CHAR.fullmatch(char) is not None
+
+
+class _ParenCommand:  # pylint: disable=too-many-instance-attributes
+    """Block-paren facts for one command, updated one character at a time.
+
+    Joining the command and searching it at every '(' re-reads a line of
+    ``a(``. The first token, the keyword set, and the last ``do``/``else``
+    tail answer the same question without building that string.
+    """
+
+    __slots__ = (
+        "_phase",
+        "_ws_token",
+        "_keyword",
+        "_has_text",
+        "_echo_phase",
+        "_echo_word",
+        "_in_word",
+        "_word",
+        "_tail_live",
+        "_tail_word",
+        "_tail_closed",
+    )
+
+    def __init__(self) -> None:
+        self._phase = "lead"
+        self._ws_token = ""
+        self._keyword = False
+        self._has_text = False
+        # strip, drop one leading run of @, strip, then the first word.
+        # ``@if`` stays a single split token, while ``@echo`` is echo.
+        self._echo_phase = "ws"
+        self._echo_word = ""
+        self._in_word = False
+        self._word = ""
+        self._tail_live = False
+        self._tail_word = ""
+        self._tail_closed = False
+
+    def feed(self, text: str) -> None:
+        """Account for ``text`` in the order the scanner reads it."""
+        for char in text:
+            self._feed_char(char)
+
+    def opens_block(self) -> bool:
+        """Return True when the next '(' opens an IF, FOR, ELSE, or group."""
+        if self._echo_word == "echo":
+            return False
+        if not self._has_text:
+            return True
+        if self._tail_suppresses():
+            return False
+        if self._keyword:
+            return True
+        return self._ws_token.lower() in _PAREN_BLOCK_KEYWORDS
+
+    def _tail_suppresses(self) -> bool:
+        """Return True when the last DO or ELSE already started ECHO or REM."""
+        if self._in_word and self._word.lower() in _DO_ELSE_WORDS:
+            return False
+        if not self._tail_live:
+            return False
+        return self._tail_word.lower() in _ECHO_OR_REM
+
+    def _feed_char(self, char: str) -> None:
+        if char.strip():
+            self._has_text = True
+        self._feed_echo(char)
+        self._feed_token(char)
+        if _is_regex_word_char(char):
+            self._word = char if not self._in_word else self._word + char
+            self._in_word = True
+            self._feed_tail(char)
+            return
+        self._close_word()
+        self._feed_tail(char)
+
+    def _feed_token(self, char: str) -> None:
+        if self._phase == "rest":
+            self._feed_later(char)
+            return
+        if self._phase == "first":
+            self._feed_first(char)
+            return
+        if char.isspace():
+            return
+        self._phase = "first"
+        self._ws_token = char
+
+    def _feed_echo(self, char: str) -> None:
+        phase = self._echo_phase
+        if phase == "done":
+            return
+        if phase == "word":
+            self._feed_echo_word(char)
+            return
+        if phase == "ws2":
+            self._start_echo_after_at(char)
+            return
+        if phase == "at":
+            self._feed_echo_at(char)
+            return
+        if char.isspace():
+            return
+        if char == "@":
+            self._echo_phase = "at"
+            return
+        self._echo_phase = "word"
+        self._echo_word = char.lower()
+
+    def _feed_echo_at(self, char: str) -> None:
+        if char == "@":
+            return
+        if char.isspace():
+            self._echo_phase = "ws2"
+            return
+        self._echo_phase = "word"
+        self._echo_word = char.lower()
+
+    def _start_echo_after_at(self, char: str) -> None:
+        if char.isspace():
+            return
+        self._echo_phase = "word"
+        self._echo_word = char.lower()
+
+    def _feed_echo_word(self, char: str) -> None:
+        if char.isspace():
+            self._echo_phase = "done"
+            return
+        self._echo_word += char.lower()
+
+    def _feed_first(self, char: str) -> None:
+        if char.isspace():
+            self._note_keyword(self._ws_token)
+            self._ws_token = ""
+            self._phase = "rest"
+            return
+        self._ws_token += char
+
+    def _feed_later(self, char: str) -> None:
+        if char.isspace():
+            self._note_keyword(self._ws_token)
+            self._ws_token = ""
+            return
+        self._ws_token += char
+
+    def _note_keyword(self, token: str) -> None:
+        if token.lower() in _PAREN_BLOCK_KEYWORDS:
+            self._keyword = True
+
+    def _close_word(self) -> None:
+        if not self._in_word:
+            return
+        if self._word.lower() in _DO_ELSE_WORDS:
+            self._tail_live = True
+            self._tail_word = ""
+            self._tail_closed = False
+        self._in_word = False
+        self._word = ""
+
+    def _feed_tail(self, char: str) -> None:
+        if not self._tail_live or self._tail_closed:
+            return
+        if char.isspace():
+            if self._tail_word:
+                self._tail_closed = True
+            return
+        self._tail_word += char
+
+
 class _ParenScan:  # pylint: disable=too-few-public-methods
     """Mutable cursor for one quote- and caret-aware parenthesis scan."""
 
@@ -483,17 +662,16 @@ class _ParenScan:  # pylint: disable=too-few-public-methods
     def __init__(self) -> None:
         self.delta = 0
         self.same_line_open = 0
-        self.command: List[str] = []
+        self.command = _ParenCommand()
         self.quote = ""
         self.command_has_text = False
-        # True once '(' does not open a block. Further parentheses cannot add
-        # a block keyword or turn the first token into echo, so later '(' and
-        # ')' on this command stay literal without rebuilding the buffer.
+        # True once '(' does not open a block. A later non-paren character
+        # can still introduce a keyword, so the next '(' is judged again.
         self.paren_is_literal = False
 
     def reset_command(self) -> None:
         """Drop the command buffer so the next '(' is judged from scratch."""
-        self.command = []
+        self.command = _ParenCommand()
         self.command_has_text = False
         self.paren_is_literal = False
 
@@ -503,7 +681,7 @@ class _ParenScan:  # pylint: disable=too-few-public-methods
         Parentheses keep a known non-block command as a non-block. Any other
         character can introduce a keyword, so the next '(' is judged again.
         """
-        self.command.append(text)
+        self.command.feed(text)
         if text.strip():
             self.command_has_text = True
         if text not in ("(", ")"):
@@ -543,40 +721,6 @@ def _skip_paren_line(
     return _paren_line_has_no_block(line)
 
 
-def _first_command_token(command: str) -> str:
-    """Return the first command token, ignoring a leading @."""
-    body = command.strip().lstrip("@").strip()
-    if not body:
-        return ""
-    return body.split(None, 1)[0].lower()
-
-
-def _do_or_else_already_has_command(command: str) -> bool:
-    """Return True when DO or ELSE already started ECHO or REM."""
-    match: Optional[re.Match[str]] = None
-    for found in _DO_ELSE_RE.finditer(command):
-        match = found
-    if match is None:
-        return False
-    tail = command[match.end() :].strip()
-    if not tail:
-        return False
-    return tail.split(None, 1)[0].lower() in {"echo", "rem"}
-
-
-def _paren_opens_block(command: str) -> bool:
-    """Return True when '(' opens an IF, FOR, ELSE, or command group."""
-    if _first_command_token(command) == "echo":
-        return False
-    if not command.strip():
-        return True
-    # ``do echo (`` is an argument of echo. ``do (`` and ``else if`` still open.
-    if _do_or_else_already_has_command(command):
-        return False
-    tokens = {token.lower() for token in command.split()}
-    return bool(tokens & _PAREN_BLOCK_KEYWORDS)
-
-
 def _redir_amp_end(text: str, index: int) -> Optional[int]:
     """Return the index after an ``n>&n`` or ``>&`` redirection."""
     if text[index] in "12" and text.startswith(">&", index + 1):
@@ -604,7 +748,7 @@ def _separator_span(text: str, index: int) -> int:
 
 def _apply_open_paren(scan: _ParenScan) -> None:
     """Count a structural '(' or keep a literal one in the command buffer."""
-    if scan.paren_is_literal or not _paren_opens_block("".join(scan.command)):
+    if scan.paren_is_literal or not scan.command.opens_block():
         scan.append_command("(")
         scan.paren_is_literal = True
         return

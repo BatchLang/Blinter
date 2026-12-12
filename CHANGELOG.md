@@ -10,7 +10,7 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 - SEC011 fires when `cd`, `copy`, `move`, or `del` combines `..` with a parameter or variable. A literal parent path such as `cd ..` does not. SEC008 matches a credential word only as a whole SET name. SEC010 matches ECHO of a credential variable or `keyword=value`, not a prompt that only mentions the word
 - `goto:label`, `goto:eof`, `call:label`, and `exit/b` are accepted the same way as the spaced forms. `cd /d \\server\share` is E027. `pushd` to a UNC path is not
 - E027 states that `CD` and `CD /D` cannot use a UNC path as the working directory. cmd.exe sets ERRORLEVEL 1 and continues. `PUSHD` is the form that maps a temporary drive
-- A 10,000-character line of repeated `echo` or `%a%` no longer makes SEC010 or the duplication check backtrack
+- A long line of repeated characters or commands no longer makes SEC010, redirection stripping, or the duplication check re-read the line from the end
 - `REM LINT:IGNORE E009 because quotes` suppresses E009. A reason with no code suppresses nothing. An unknown code such as `E09` is a warning and suppresses nothing. `^^&` is a separator, so a directive after it applies. `# &rem LINT:IGNORE-LINE` is the form for a line that is also a PowerShell comment
 - E006 no longer treats `REM set` or `echo set` as a definition, and one dynamic `set "%%~a="` no longer disables undefined-variable checks for the file. Literal names in `for %%a in (FOO BAR)` are still defined
 - W004 no longer warns on a backward menu `goto` when a nearby `if` jumps elsewhere, or when `choice` or `exit` is in that window. An `if` that jumps to the same label is still the loop

@@ -73,7 +73,10 @@ _UNARY_IF_RE = re.compile(
 )
 _IF_COMPARE_OP_RE = re.compile(r"==|equ|neq|lss|leq|gtr|geq", re.IGNORECASE)
 _ECHO_OFF_ON_RE = re.compile(r"echo\s+(off|on)\s*$", re.IGNORECASE)
-_REDIR_TOKEN_RE = re.compile(r"(?:\d+)?(?:>>|>|<)(?:&\d+|\S+)")
+# Possessive digits: a run of digits that is not a handle must not be
+# given back one character at a time. Callers also skip this when the
+# line has no < or >.
+_REDIR_TOKEN_RE = re.compile(r"\d*+(?:>>|>|<)(?:&\d++|\S++)")
 _SWITCH_TOKEN_RE = re.compile(r"^/[A-Za-z0-9]+$")
 _PLAIN_SET_RE = re.compile(r"^set\s+(?!/)", re.IGNORECASE)
 _PATH_CMD_RE = re.compile(r"^path(?:\s|$)", re.IGNORECASE)
@@ -161,7 +164,13 @@ def _split_andand_pairs(text: str) -> List[tuple[str, str]]:
 
 
 def _strip_redirections(text: str) -> str:
-    """Remove redirection tokens so leftover words are real arguments."""
+    """Remove redirection tokens so leftover words are real arguments.
+
+    A line with no redirect operator cannot match. Searching it anyway
+    makes the digit prefix rescan the whole line.
+    """
+    if ">" not in text and "<" not in text:
+        return text.strip()
     return _REDIR_TOKEN_RE.sub(" ", text).strip()
 
 

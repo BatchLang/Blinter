@@ -27,6 +27,12 @@ from blinter.parsing.command_scan import _collect_cmd_cases
 from blinter.parsing.context import _is_blank_or_comment, _is_comment_line
 from blinter.rules.registry import RULES
 
+# All four extensions are four characters, including the dot. The cut is the
+# last one in a whitespace-delimited token, which is what a greedy \S+
+# before the extension used to match. str.find walks forward once.
+_DUPLICATE_FILE_EXTS: Tuple[str, ...] = (".txt", ".log", ".bat", ".cmd")
+_DUPLICATE_FILE_EXT_LEN = 4
+
 
 def _check_redundant_operations(lines: List[str]) -> List[LintIssue]:
     """Check for redundant file operations."""
@@ -62,6 +68,52 @@ def _duplication_report_threshold(script_size: int) -> int:
     if script_size < 2000:
         return 10
     return 20
+
+
+def _duplicate_file_span(token: str) -> Optional[Tuple[int, int]]:
+    """Return the span of the last ``name.ext`` in ``token``.
+
+    A ``\\S+`` regex in front of the extension gives characters back when
+    the extension is missing, so a line of dots is re-read from the end.
+    """
+    best_dot = -1
+    for ext in _DUPLICATE_FILE_EXTS:
+        start = 1
+        found = token.find(ext, start)
+        while found >= 0:
+            best_dot = max(best_dot, found)
+            start = found + 1
+            found = token.find(ext, start)
+    if best_dot < 1:
+        return None
+    return best_dot, best_dot + _DUPLICATE_FILE_EXT_LEN
+
+
+def _normalize_duplicate_file_tokens(text: str) -> str:
+    """Replace each whitespace-delimited ``name.ext`` with ``FILE``."""
+    if "." not in text or not any(ext in text for ext in _DUPLICATE_FILE_EXTS):
+        return text
+    parts: List[str] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        if text[index].isspace():
+            parts.append(text[index])
+            index += 1
+            continue
+        end = index + 1
+        while end < length and not text[end].isspace():
+            end += 1
+        token = text[index:end]
+        span = _duplicate_file_span(token)
+        if span is None:
+            parts.append(token)
+        else:
+            _dot, after = span
+            parts.append("FILE")
+            parts.append(token[after:])
+        index = end
+    return "".join(parts)
 
 
 def _check_code_duplication(
@@ -101,15 +153,7 @@ def _check_code_duplication(
             if is_ui_command:
                 continue
 
-            # Normalize the command for comparison. \S+ backtracks across a
-            # long token that has no dot, so skip that substitution then.
-            normalized = stripped
-            if "." in stripped:
-                normalized = re.sub(
-                    r"\S+\.(?:txt|log|bat|cmd)",
-                    "FILE",
-                    stripped,
-                )
+            normalized = _normalize_duplicate_file_tokens(stripped)
             normalized = re.sub(r"%\w+%", "VAR", normalized)
 
             if (

@@ -109,6 +109,9 @@ Every rule in `rules.yaml` must have at least one corpus assertion. `spec/corpus
 - Corpus-driven rule tests run through `tests/test_spec_corpus.py`; add a corpus case instead of a bespoke test when the behavior is a rule diagnostic.
 - Unix installer tests run the real scripts under bash with stand-ins from `tests/unix_stubs/`.
 - Performance is gated by the `runpy` launch in `spec/README.md` (`benchmark_lint.py --runs 3 --check-baseline`) against `spec/benchmark/synthetic-baseline.json`. Executing `scripts/benchmark_lint.py` directly puts `scripts/` on `sys.path` and exceeds the Windows CPU ceiling.
+- A scan of one line must stay linear in that line's length. A greedy `.*`, `\S+`, or `\d+` in front of a tail that often fails walks the line again from the end. Prefer an anchored atomic group (`(?>.*?(?:...))`, as `_in_order` in `checkers/security.py` does) or skip the search when the line cannot match.
+- `test_repeated_atom_scales_linearly` is that gate. It repeats every punctuation mark, a letter or digit plus each of those marks, every builtin, every external tool name, and a few compounds, from 2,000 to 8,000 characters.
+- Four times the text must cost at most eight times the CPU, so a quadratic scan fails on a fast machine. The six-second cap on a 9,990-character line does not.
 
 ## Versioning and releases
 

@@ -3234,6 +3234,22 @@ class TestGlobalChecks:
         duplication_issues = [i for i in issues if i.rule.code == "P002"]
         assert len(duplication_issues) == 3  # Lines 2, 3 and 4 should be flagged
 
+    def test_check_code_duplication_dotted_filename(self) -> None:
+        """A dotted name.ext still collapses to one FILE token."""
+        lines = [
+            "robocopy %SOURCE% %DEST% /MIR /COPYALL /R:3 /W:10 "
+            "/LOG:my.backup.log with some extra text",
+            "robocopy %SOURCE% %DEST% /MIR /COPYALL /R:3 /W:10 "
+            "/LOG:other.backup.log with some extra text",
+            "robocopy %SOURCE% %DEST% /MIR /COPYALL /R:3 /W:10 "
+            "/LOG:third.backup.log with some extra text",
+            "robocopy %SOURCE% %DEST% /MIR /COPYALL /R:3 /W:10 "
+            "/LOG:fourth.backup.log with some extra text",
+        ]
+        issues = _check_code_duplication(lines)
+        duplication_issues = [i for i in issues if i.rule.code == "P002"]
+        assert len(duplication_issues) == 3
+
     def test_no_code_duplication_with_few_commands(self) -> None:
         """Test that code duplication requires 3+ similar commands."""
         lines = [

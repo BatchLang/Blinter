@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from itertools import product
 from pathlib import Path
 import platform
+import re
+import string
 import subprocess
 import sys
 import time
@@ -13,6 +16,12 @@ import pytest
 
 from blinter.checkers.globals import _check_cmd_case_consistency
 from blinter import lint_batch_file
+from blinter.parsing.structure import (
+    _block_paren_delta,
+    _paren_depth_deltas,
+    _ParenScan,
+)
+from blinter.patterns import BUILTIN_COMMANDS, COMMON_EXTERNAL_TOOLS
 
 _REPO = Path(__file__).resolve().parent.parent
 
@@ -256,18 +265,201 @@ def test_s003_quotes_scale_linearly(fragment: str) -> None:
     assert large <= max(small, 0.05) * 16, f"{large:.3f}s against {small:.3f}s"
 
 
+def _add_repeated_atom(atoms: list[str], seen: set[str], atom: str) -> None:
+    """Append ``atom`` once. Order is the order checks run in."""
+    if atom and atom not in seen:
+        seen.add(atom)
+        atoms.append(atom)
+
+
+def _repeated_line_atoms() -> tuple[str, ...]:
+    """Return the line shapes every checker must read in linear time.
+
+    One repeated character, that character after a letter or a digit, one
+    repeated catalog command, and a few compounds that are not a single
+    character. The catalog names come from the generated command sets, so a
+    new builtin or external tool is covered without a new test entry. Four
+    times the characters costs sixteen times the CPU when a quantifier
+    rescans the line.
+    """
+    atoms: list[str] = []
+    seen: set[str] = set()
+    for char in f"{string.punctuation} \t":
+        _add_repeated_atom(atoms, seen, char)
+    _add_repeated_atom(atoms, seen, "a")
+    _add_repeated_atom(atoms, seen, "0")
+    # A failed tail after a letter or a digit is the scan that re-reads the
+    # line. Pairing each lead with every punctuation mark covers that shape
+    # for whatever character a checker treats as special.
+    for lead in ("a", "0"):
+        for tail in string.punctuation:
+            _add_repeated_atom(atoms, seen, lead + tail)
+    for name in sorted(BUILTIN_COMMANDS | COMMON_EXTERNAL_TOOLS):
+        _add_repeated_atom(atoms, seen, f"{name} ")
+    for atom in (
+        "%a%",
+        "!a!",
+        ">echo ",
+        "<echo ",
+        "2>&1 ",
+        "&& ",
+        "|| ",
+        "for /f ",
+        "for /f usebackq ",
+        "set /a ",
+        "set /p ",
+        "goto :",
+        "call :",
+        "cd /d ",
+        "exit /b ",
+    ):
+        _add_repeated_atom(atoms, seen, atom)
+    return tuple(atoms)
+
+
+_REPEATED_LINE_ATOMS = _repeated_line_atoms()
+
+
+def _repeated_line_script(directory: Path, atom: str, length: int) -> Path:
+    """Write one script whose second line is ``atom`` repeated to ``length``."""
+    line = (atom * ((length // len(atom)) + 1))[:length]
+    script = directory / f"repeated_{length}.bat"
+    script.write_text(f"@echo off\r\n{line}\r\n", encoding="utf-8")
+    return script
+
+
+@pytest.mark.parametrize("atom", _REPEATED_LINE_ATOMS, ids=repr)
+def test_repeated_atom_scales_linearly(tmp_path: Path, atom: str) -> None:
+    """Repeating one atom from 2,000 to 8,000 characters stays near-linear.
+
+    Quadratic time is sixteen times the shorter run. The limit is eight, on
+    every host. A six-second cap on one 9,990-character line does not do this:
+    a fast machine can finish a quadratic scan under that cap.
+    """
+
+    def _write(length: int) -> Path:
+        return _repeated_line_script(tmp_path, atom, length)
+
+    _assert_scales_within(_write(2000), _write(8000), 8)
+
+
+_PAREN_OPEN_KEYWORDS = frozenset({"do", "in", "else", "if"})
+_DO_ELSE_BOUNDARY = re.compile(r"\b(?:do|else)\b", re.IGNORECASE)
+
+
+def _paren_opens_block_definition(command: str) -> bool:
+    """Return the block decision the character scanner has to match.
+
+    This is the direct reading: first token, last ``do``/``else`` tail, then
+    the whitespace-separated keywords. The scanner keeps the same answer one
+    character at a time so a line of ``a(`` is not rebuilt at every parenthesis.
+    """
+    body = command.strip().lstrip("@").strip()
+    first = "" if not body else body.split(None, 1)[0].lower()
+    if first == "echo":
+        return False
+    if not command.strip():
+        return True
+    match: Optional[re.Match[str]] = None
+    for found in _DO_ELSE_BOUNDARY.finditer(command):
+        match = found
+    if match is not None:
+        tail = command[match.end() :].strip()
+        if tail and tail.split(None, 1)[0].lower() in {"echo", "rem"}:
+            return False
+    tokens = {token.lower() for token in command.split()}
+    return bool(tokens & _PAREN_OPEN_KEYWORDS)
+
+
+def _tracked_paren_opens_block(text: str, chunk: int) -> bool:
+    """Feed ``text`` to a fresh scan in pieces of ``chunk`` characters."""
+    scan = _ParenScan()
+    step = chunk if chunk > 0 else len(text) or 1
+    for start in range(0, len(text), step):
+        scan.append_command(text[start : start + step])
+    return scan.command.opens_block()
+
+
+def test_paren_block_decision_matches_definition() -> None:
+    """Every short command agrees with the keyword reading of '('."""
+    alphabet = 'a() \t@&|"^deifé'
+    samples = {
+        "".join(chars)
+        for length in range(4)
+        for chars in product(alphabet, repeat=length)
+    }
+    samples.update(
+        {
+            "do echo",
+            "do echo x",
+            "do rem",
+            "else if exist x",
+            "for %%a in (1) do",
+            "for %%a in (1) do echo",
+            "@@echo",
+            "do echo else",
+            "do echo else rem",
+            "do echo else if",
+            "2>&1 ",
+            "echo off & ",
+            "édo",
+            "é do",
+            "IF exist",
+        }
+    )
+    for text in samples:
+        defined = _paren_opens_block_definition(text)
+        for chunk in (0, 1, 3):
+            assert _tracked_paren_opens_block(text, chunk) == defined, text
+
+
+def test_block_paren_delta_known_lines() -> None:
+    """Quote, caret, separator, and keyword lines keep their block deltas."""
+    expected = {
+        "(": 1,
+        "a(": 0,
+        "do (": 1,
+        "do(": 1,
+        "do echo (": 0,
+        "else if (": 1,
+        "if(": 1,
+        "@echo (": 0,
+        "echo(": 0,
+        "rem (": 0,
+        "  (": 1,
+        "@": 0,
+        "cmd && (": 1,
+        "2>&1 (": 0,
+        '"("': 0,
+        "echo ^(": 0,
+        "do echo else (": 1,
+        "do echo else rem (": 0,
+        "(do(": 2,
+        "a(do(": 0,
+        "for %%a in (1) do (": 1,
+        "for %%a in (1) do echo (": 0,
+        "if 1==1 (echo hi)": 0,
+        "((": 2,
+        "()": 0,
+        "echo off & (": 1,
+        "set a=1&(": 1,
+    }
+    for line, delta in expected.items():
+        assert _block_paren_delta(line) == delta, line
+    assert _paren_depth_deltas(["if^", " 1==1 ("]) == [0, 1]
+    assert _paren_depth_deltas(["if 1==1 (", "  echo hi", ")"]) == [1, 0, -1]
+
+
 @pytest.mark.parametrize(
     "fragment",
     ["%a%", "for /f usebackq ", ">echo ", "for /f ", "if "],
 )
 def test_pathological_long_line_stays_bounded(tmp_path: Path, fragment: str) -> None:
-    """A repeated-fragment line at the length cap cannot stall the linter.
+    """A repeated fragment at the length cap cannot stall the linter.
 
-    Each fragment once drove a checker pattern into cubic backtracking, taking
-    from several seconds to over a minute for one 10,000 character line. The
-    ceiling is generous for slow CI hosts but far below those regressions.
+    The scaling check is the one that fails a quadratic scan on a fast
+    machine. This ceiling only catches a scan that still takes seconds after
+    that, on the longest line the linter still reads.
     """
-    script = tmp_path / "pathological.bat"
-    line = (fragment * (9990 // len(fragment) + 1))[:9990]
-    script.write_text(f"@echo off\r\n{line}\r\n", encoding="utf-8")
+    script = _repeated_line_script(tmp_path, fragment, 9990)
     assert _cpu_seconds(script) < 6.0
