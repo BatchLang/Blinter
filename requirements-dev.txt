@@ -1,6 +1,9 @@
 # Main Requirements
 -r requirements.txt
 
+# Executable Requirements
+-r requirements-exe.txt
+
 # Core Testing Packages
 pytest
 pytest-timeout
