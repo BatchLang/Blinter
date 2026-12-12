@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "GOTO on the same line does not hide NET USER",
+  "lines": {
+    "2": [
+      "SEC005"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "SEC005"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

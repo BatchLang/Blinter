@@ -260,11 +260,11 @@ def _bat_errorlevel_command(
             continue
         stripped = line.strip().lower()
         first_word = stripped.split()[0] if stripped.split() else ""
+        if command_line and _ERRORLEVEL_TEST_RE.search(stripped):
+            return command_line, command_name
         if command_line == 0 and first_word in _ERRORLEVEL_COMMANDS:
             command_line = i
             command_name = first_word
-        if command_line and _ERRORLEVEL_TEST_RE.search(stripped):
-            return command_line, command_name
     return None
 
 
@@ -758,9 +758,21 @@ def _context_has_loop_exit(context_lines: List[str], target: str) -> bool:
             return True
         if re.search(r"\bchoice\b", lower) or re.search(r"\bexit\b", lower):
             return True
-        if re.search(r"\bif\b", lower) and not _if_goto_returns_to(lower, target):
+        if _if_leaves_loop(lower, target):
             return True
     return False
+
+
+def _if_leaves_loop(lower: str, target: str) -> bool:
+    """Return True when an IF transfers or exits instead of falling through."""
+    if not re.search(r"\bif\b", lower):
+        return False
+    if re.search(r"\bexit\b", lower):
+        return True
+    has_goto = re.search(r"\bgoto\b", lower) is not None or "goto:" in lower
+    if not has_goto:
+        return False
+    return not _if_goto_returns_to(lower, target)
 
 
 def _context_has_shift_exit_guard(context_lines: List[str]) -> bool:
@@ -795,7 +807,13 @@ def _check_infinite_loop_warnings(
             # Forward jumps to exit handlers are not loops; only backward jumps are.
             if target_line >= i:
                 continue
-            context_lines = lines[max(0, i - 5) : min(len(lines), i + 5)]
+            start = max(1, i - 5)
+            end = min(len(lines), i + 5)
+            context_lines = [
+                lines[index - 1]
+                for index in range(start, end + 1)
+                if index not in ignored
+            ]
             if not _context_has_loop_exit(context_lines, target):
                 issues.append(
                     LintIssue(

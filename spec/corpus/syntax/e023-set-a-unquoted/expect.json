@@ -2,21 +2,16 @@
   "config": {},
   "description": "e023 set a unquoted",
   "lines": {
-    "2": [
-      "S026"
-    ],
     "3": [
       "E023",
       "E029",
-      "S026",
       "W001"
     ]
   },
-  "must_not": [],
+  "must_not": ["S026"],
   "rules": [
     "E023",
     "E029",
-    "S026",
     "W001"
   ],
   "tags": [

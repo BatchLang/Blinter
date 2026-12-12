@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "A conditional SET does not clear a prompted name",
+  "lines": {
+    "4": [
+      "SEC001"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "SEC001"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

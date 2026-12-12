@@ -259,30 +259,47 @@ def _add_sets_from_text(text: str, set_vars: Set[str]) -> None:
 
 
 def _add_literal_for_names(
-    lines: List[str], letters: Set[str], set_vars: Set[str]
+    lines: List[str],
+    letters: Set[str],
+    set_vars: Set[str],
+    skip_lines: Optional[Set[int]] = None,
 ) -> None:
     """Define names from ``for %%a in (FOO BAR) do set "%%~a=value"``.
 
     A list that itself expands (``%`` or ``!``) does not name variables, and
     it does not turn off undefined-variable checks for the rest of the file.
+    Remarks and embedded lines are not definitions.
     """
     if not letters:
         return
-    for line in lines:
-        for match in _FOR_LITERAL_RE.finditer(line):
-            letter = str(match.group(1)).lower()
-            if letter not in letters:
+    ignored = skip_lines or set()
+    for index, line in enumerate(lines, start=1):
+        if index in ignored:
+            continue
+        for segment in _command_segments(line):
+            if ")" not in segment:
                 continue
-            inner = str(match.group(2))
-            if "%" in inner or "!" in inner:
-                logger.debug(
-                    "FOR %%%%~%s list is expanded; not treating it as literal names",
-                    letter,
-                )
-                continue
-            for token in inner.split():
-                if re.fullmatch(r"[A-Za-z0-9_@]+", token):
-                    set_vars.add(token.upper())
+            _add_literal_names_in_segment(segment, letters, set_vars)
+
+
+def _add_literal_names_in_segment(
+    segment: str, letters: Set[str], set_vars: Set[str]
+) -> None:
+    """Add literal FOR-list names from one executable segment."""
+    for match in _FOR_LITERAL_RE.finditer(segment):
+        letter = str(match.group(1)).lower()
+        if letter not in letters:
+            continue
+        inner = str(match.group(2))
+        if "%" in inner or "!" in inner:
+            logger.debug(
+                "FOR %%%%~%s list is expanded; not treating it as literal names",
+                letter,
+            )
+            continue
+        for token in inner.split():
+            if re.fullmatch(r"[A-Za-z0-9_@]+", token):
+                set_vars.add(token.upper())
 
 
 def _collect_set_variables(
@@ -300,7 +317,7 @@ def _collect_set_variables(
             dynamic = _DYNAMIC_SET_RE.search(segment)
             if dynamic is not None:
                 dynamic_letters.add(str(dynamic.group(1)).lower())
-    _add_literal_for_names(lines, dynamic_letters, set_vars)
+    _add_literal_for_names(lines, dynamic_letters, set_vars, ignored)
     set_vars.update(BUILTIN_VARS)
     return set_vars
 

@@ -1,0 +1,18 @@
+{
+  "config": {
+    "follow_calls": true
+  },
+  "description": "A SET inside a called script payload does not define the name for the caller",
+  "lines": {
+    "3": [
+      "E006"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "E006"
+  ],
+  "tags": [
+    "integration"
+  ]
+}

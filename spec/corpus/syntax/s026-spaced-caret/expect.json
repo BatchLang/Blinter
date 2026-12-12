@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "A spaced caret is not at the end of the line",
+  "lines": {
+    "2": [
+      "S026"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "S026"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

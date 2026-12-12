@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "FOR %%N is not the %%n confusion",
+  "lines": {},
+  "must_not": [
+    "W072"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

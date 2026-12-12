@@ -19,13 +19,15 @@ def _caret_inside_for_command(stripped: str, caret_pos: int) -> bool:
     """True when the caret is inside a FOR /F command string that needs one caret."""
     if not re.search(r"\bfor\s+", stripped, re.IGNORECASE):
         return False
-    quoted = re.search(r"\bin\s*\('([^']*)'\)", stripped, re.IGNORECASE)
-    if _span_contains(quoted, caret_pos):
-        return True
+    for quoted in re.finditer(r"\bin\s*\('([^']*)'\)", stripped, re.IGNORECASE):
+        if _span_contains(quoted, caret_pos):
+            return True
     if "usebackq" not in stripped.lower():
         return False
-    ticked = re.search(r"\bin\s*\(`([^`]*)`\)", stripped, re.IGNORECASE)
-    return _span_contains(ticked, caret_pos)
+    for ticked in re.finditer(r"\bin\s*\(`([^`]*)`\)", stripped, re.IGNORECASE):
+        if _span_contains(ticked, caret_pos):
+            return True
+    return False
 
 
 def _should_flag_caret_escape(stripped: str, caret_pos: int, line: str = "") -> bool:

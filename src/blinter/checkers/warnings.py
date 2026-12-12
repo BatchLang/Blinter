@@ -589,7 +589,9 @@ def _for_f_skips_empty_csv_fields(lowered: str) -> bool:
     compact = lowered.replace(" ", "")
     if "delims=," not in compact or "tokens=*" in lowered or "honoring" in lowered:
         return False
-    return re.search(r":,=,[^,\s]", lowered) is None
+    do_at = re.search(r"\)\s*do\b", lowered)
+    head = lowered if do_at is None else lowered[: do_at.start()]
+    return re.search(r":,=,[^,\s]", head) is None
 
 
 def _check_for_f_null_fields(stripped: str, line_num: int) -> List[LintIssue]:

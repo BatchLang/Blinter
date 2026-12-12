@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "An input redirect remains a findstr Unicode risk",
+  "lines": {
+    "2": [
+      "W011"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "W011"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

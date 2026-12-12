@@ -69,7 +69,8 @@ _REDIRECT_MACRO_VARS: frozenset[str] = frozenset(
 
 _SEC011_PATH_OP_PATTERN = re.compile(r"\b(cd|copy|move|del)\b", re.IGNORECASE)
 _SEC011_USER_PATH_RE = re.compile(
-    r"%(?:~[a-zA-Z]*)?\d|%\*|%[A-Za-z_][A-Za-z0-9_]*%|![A-Za-z_][A-Za-z0-9_]*!",
+    r"%(?:~[a-zA-Z]*)?\d|%\*|%[A-Za-z_][A-Za-z0-9_]*%|![A-Za-z_][A-Za-z0-9_]*!"
+    r"|%%~?[a-zA-Z]+",
     re.IGNORECASE,
 )
 _SEC012_TEMP_FILE_PATTERN = re.compile(
@@ -413,24 +414,17 @@ def _check_advanced_style_patterns(
                 )
             )
 
-    # S026: Inconsistent continuation character usage
-    # A caret in a comment or inside double quotes continues nothing.
+    # S026: a caret surrounded by space is not at the end of the line, so it
+    # does not continue. ``^2`` and ``^&`` escape the next character.
     code = "" if _is_comment_line(stripped) else _strip_double_quoted_strings(stripped)
-    if "^" in code and not code.endswith("^"):
-        # Check for improper continuation usage (exclude escape sequences)
-        # In batch files, ^ is used for both line continuation AND escaping special chars
-        # Only flag if it appears to be a continuation character, not an escape character
-        if code.count("^") == 1:
-            # Check if ^ is used as escape character (followed by special char)
-            # Special chars that can be escaped: & | ( ) < > ^ " space tab
-            if not re.search(r"\^[&|()<>^\"\s]", code):
-                issues.append(
-                    LintIssue(
-                        line_number,
-                        RULES["S026"],
-                        context="Continuation character should be at line end",
-                    )
-                )
+    if re.search(r"(?<!\^)\s\^\s+\S", code):
+        issues.append(
+            LintIssue(
+                line_number,
+                RULES["S026"],
+                context="Continuation character should be at line end",
+            )
+        )
 
     # S027: Missing blank lines around code blocks
     if re.match(r"^\s*:[a-zA-Z_]", stripped):

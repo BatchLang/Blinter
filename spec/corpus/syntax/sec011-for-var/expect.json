@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "FOR metavariable with .. is SEC011",
+  "lines": {
+    "2": [
+      "SEC011"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "SEC011"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

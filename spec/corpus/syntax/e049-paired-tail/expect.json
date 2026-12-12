@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "An unmatched final bang after a closed pair is E049",
+  "lines": {
+    "3": [
+      "E049"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "E049"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "SET of ERRORLEVEL is not a later test",
+  "lines": {},
+  "must_not": [
+    "W028"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

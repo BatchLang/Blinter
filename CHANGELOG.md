@@ -6,6 +6,23 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ### Fixed
 
+- SEC001 still reports a prompted value inside a parenthesized block when the block assigns that variable, and it keeps the prompt for `SET` values such as `%name:~0%` and for a `SET` that runs only inside `IF`
+- SEC005 reports `SC \\server stop`, and a `GOTO` later on the same line no longer hides `NET USER` or `DEL`
+- SEC008 does not treat `SET password=` as a stored credential. SEC010 still reports `ECHO` of `%password:~0%`
+- SEC011 reports `..` next to a `FOR` variable such as `%%p`
+- E049 reports a final `!` that is not paired from the left, as in `hello!NAME!world!`
+- E030 accepts a caret inside every usebackq command on the line
+- W004 no longer treats a plain `IF` or an `EXIT` inside a skipped embedded block as a way out of a backward `GOTO`
+- W028 does not treat `SET` of `%ERRORLEVEL%` as a later test of `ERRORLEVEL`
+- W048 still warns when a comma replacement is only in the `DO` command
+- W072 does not treat `ECHO FOR %%n` as a loop, and `FOR %%N` is not `FOR %%n`
+- `ECHO:` and `SET name=$env:VALUE` stay batch, so a following `DEL` is still checked
+- A redirection target such as `SETLOCAL >enableextensions` is not a `SETLOCAL` option
+- `CALL:label "one two three four five six"` is one argument for S014
+- S026 does not treat `^2` as line continuation
+- Called scripts no longer import `SET` names from embedded payload into the caller
+- A `REM` or skipped line cannot define variables by mentioning `FOR %%a in (NAME)`
+- E027's recommendation uses a UNC path, `PUSHD \\server\\share`
 - Embedded PowerShell after a data label stays skipped, including `if ($…)`, `Set-StrictMode`, and `$script:name`. `<#` inside `echo` no longer hides the following batch lines. A `<# :batch` body is linted as batch because cmd.exe runs it. A label whose following lines are only that payload is not reported as dead batch code
 - SEC011 fires when `cd`, `copy`, `move`, or `del` combines `..` with a parameter or variable. A literal parent path such as `cd ..` does not. SEC008 matches a credential word only as a whole SET name. SEC010 matches ECHO of a credential variable or `keyword=value`, not a prompt that only mentions the word
 - `goto:label`, `goto:eof`, `call:label`, and `exit/b` are accepted the same way as the spaced forms. `cd /d \\server\share` is E027. `pushd` to a UNC path is not
@@ -19,7 +36,7 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ### Changed
 
-- Pinned batch-spec to v0.72.10. `exit/b` parses as EXIT, and `CD` and `CD /D` cannot use a UNC working directory
+- Pinned batch-spec to v0.72.11. `exit/b` parses as EXIT, and `CD` and `CD /D` cannot use a UNC working directory. One `%name:...%` is one string operation, and each `!` pairs with the nearest later `!`
 - The MegaLinter install pin is 1.1.78
 
 ## [1.1.77] - 2026-12-09

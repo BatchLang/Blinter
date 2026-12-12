@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 import re
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, NamedTuple, Optional, Set
 
 from blinter.constants import MAX_LINE_LENGTH, SYSTEM_ENV_VARS
 from blinter.logging_config import logger
@@ -204,16 +204,19 @@ def check_extended_syntax_line(
     return issues
 
 
-_TRAILING_BANG_CLOSER_RE = re.compile(r"![^!]+!$")
 _FOR_LOOP_VAR_RE = re.compile(
-    r"\bfor\b(?:\s+/[a-z]\b)?(?:\s+\"[^\"]*\")?\s+%%([a-z])\b",
+    r"\bfor\b(?:\s+/[a-z]\b)?(?:\s+\"[^\"]*\")?\s+%%([a-zA-Z])\b",
     re.IGNORECASE,
 )
 _CONFUSED_PARAM_RE = re.compile(r"(?<!%)%~n0\b", re.IGNORECASE)
 
 
 def _literal_trailing_bang(value: str) -> bool:
-    """Return True when a SET value ends in a literal delayed-expansion bang."""
+    """Return True when a SET value ends in a literal delayed-expansion bang.
+
+    Delimiters pair from the left. ``hello!NAME!`` closes. ``hello!NAME!world!``
+    leaves the final bang unmatched.
+    """
     text = value.strip()
     if text.endswith('"'):
         text = text[:-1]
@@ -221,7 +224,17 @@ def _literal_trailing_bang(value: str) -> bool:
         return False
     if len(text) >= 2 and text[-2] == "^":
         return False
-    return _TRAILING_BANG_CLOSER_RE.search(text) is None
+    index = 0
+    length = len(text)
+    while index < length:
+        if text[index] != "!":
+            index += 1
+            continue
+        close = text.find("!", index + 1)
+        if close < 0:
+            return True
+        index = close + 1
+    return False
 
 
 def _check_e049_trailing_bang(
@@ -555,8 +568,9 @@ def _check_w072_for_param_zero(lines: List[str]) -> List[LintIssue]:
     deltas = _paren_depth_deltas(lines)
     for index, line in enumerate(lines):
         before = depth
-        for match in _FOR_LOOP_VAR_RE.finditer(line):
-            active.append((before, str(match.group(1)).lower()))
+        for segment in _command_segments(line):
+            for match in _FOR_LOOP_VAR_RE.finditer(segment):
+                active.append((before, str(match.group(1))))
         stripped = line.strip()
         if stripped and not _is_comment_line(stripped):
             inside_n = any(var == "n" for _open_depth, var in active)
@@ -1078,11 +1092,30 @@ _SET_COMMAND_RE = re.compile(
 )
 
 
-def _parse_set_command(segment: str) -> Optional[tuple[str, str, str]]:
-    """Return ``(kind, name, value)`` when ``segment`` is a SET command.
+class _ParsedSet(NamedTuple):
+    """One SET command: ``kind`` is ``p``, ``a``, or ``plain``."""
 
-    ``kind`` is ``p`` for ``SET /P``, ``a`` for ``SET /A``, or ``plain``.
+    kind: str
+    name: str
+    value: str
+
+
+class _Sec001States(NamedTuple):
+    """SET /P names visible to one command on the current line.
+
+    ``percent`` is the snapshot from the start of the parsed statement, because
+    ``%name%`` expands before the statement runs. ``live`` follows later SET
+    commands for ``!name!``. ``prompted_here`` holds names prompted on this
+    same line, which SEC001's same-line check already covers.
     """
+
+    percent: Dict[str, int]
+    live: Dict[str, int]
+    prompted_here: Set[str]
+
+
+def _parse_set_command(segment: str) -> Optional[_ParsedSet]:
+    """Return the SET command in ``segment``, if it is one."""
     body = segment.strip().lstrip("@").strip()
     match = _SET_COMMAND_RE.match(body)
     if match is None:
@@ -1091,22 +1124,39 @@ def _parse_set_command(segment: str) -> Optional[tuple[str, str, str]]:
     if switch not in ("", "a", "p"):
         return None
     kind = "plain" if switch == "" else switch
-    return kind, _regex_group(match, 2), _regex_group(match, 3)
+    return _ParsedSet(kind, _regex_group(match, 2), _regex_group(match, 3))
 
 
 def _value_expands_name(name: str, value: str) -> bool:
-    """True when the new SET value still contains the previous user text."""
-    if re.search(rf"%{re.escape(name)}%", value, re.IGNORECASE):
+    """True when the new SET value still contains the previous user text.
+
+    ``%name:~0%`` and ``%name:old=new%`` keep that text. A literal replacement
+    does not.
+    """
+    if re.search(rf"%{re.escape(name)}(?:%|:)", value, re.IGNORECASE):
         return True
-    return re.search(rf"!{re.escape(name)}!", value, re.IGNORECASE) is not None
+    return re.search(rf"!{re.escape(name)}(?:!|:)", value, re.IGNORECASE) is not None
 
 
-def _set_commands_on_line(line: str) -> List[tuple[str, str, str]]:
+def _expansion_present(text: str, name: str, opener: str, closer: str) -> bool:
+    """True when an unquoted percent or delayed expansion of ``name`` is present."""
+    unquoted = _strip_double_quoted_strings(text)
+    pattern = rf"{opener}{re.escape(name)}(?:{closer}|:)"
+    return re.search(pattern, unquoted, re.IGNORECASE) is not None
+
+
+def _set_guarded_by_if(part: str) -> bool:
+    """True when this command runs only when an IF or ELSE condition is true."""
+    head = part.strip().lstrip("(").lstrip("@").strip().lower()
+    return head.startswith(("if ", "if\t", "else ", "else\t"))
+
+
+def _set_commands_on_line(line: str) -> List[_ParsedSet]:
     """SET commands the line actually runs, in order, ignoring ECHO text."""
     body = _command_body(line)
     if not body:
         return []
-    commands: List[tuple[str, str, str]] = []
+    commands: List[_ParsedSet] = []
     for part in _split_command_separators(body):
         for segment in _command_segments(part):
             parsed = _parse_set_command(segment)
@@ -1142,18 +1192,21 @@ def check_sec001_same_line(stripped: str, line_num: int) -> Optional[LintIssue]:
 def _sec001_apply_set_command(
     pending: Dict[str, int],
     line_num: int,
-    kind: str,
-    name: str,
-    value: str,
+    parsed: _ParsedSet,
+    *,
+    guarded: bool,
 ) -> None:
     """Track a real ``SET /P`` name, or drop it after a later literal SET."""
-    key = name.lower()
-    if kind == "p":
+    key = parsed.name.lower()
+    if parsed.kind == "p":
         pending[key] = line_num
         logger.debug("SEC001 tracking SET /P %s from line %d", key, line_num)
         return
-    if _value_expands_name(name, value):
+    if _value_expands_name(parsed.name, parsed.value):
         logger.debug("SEC001 keeping %s; later SET still expands it", key)
+        return
+    if guarded:
+        logger.debug("SEC001 keeping %s; SET is conditional on line %d", key, line_num)
         return
     if pending.pop(key, None) is not None:
         logger.debug("SEC001 dropped %s after a later SET on line %d", key, line_num)
@@ -1161,16 +1214,19 @@ def _sec001_apply_set_command(
 
 def _sec001_uses_on_part(
     issues: List[LintIssue],
-    pending: Dict[str, int],
-    prompted_here: Set[str],
+    states: _Sec001States,
     line_num: int,
     part: str,
 ) -> None:
     """Report unquoted uses of SET /P names that were prompted on an earlier line."""
-    for name in list(pending):
-        if name in prompted_here or _is_defined_check_only(part, name):
+    for name in set(states.percent) | set(states.live):
+        if name in states.prompted_here or _is_defined_check_only(part, name):
             continue
-        if not _var_used_unquoted(part, name):
+        percent_hit = name in states.percent and _expansion_present(
+            part, name, "%", "%"
+        )
+        delayed_hit = name in states.live and _expansion_present(part, name, "!", "!")
+        if not percent_hit and not delayed_hit:
             continue
         issues.append(
             _issue(
@@ -1181,29 +1237,49 @@ def _sec001_uses_on_part(
         )
 
 
+def _sec001_scan_line(
+    issues: List[LintIssue],
+    pending: Dict[str, int],
+    percent_state: Dict[str, int],
+    line_num: int,
+    line: str,
+) -> None:
+    """Check one executable line, then update ``pending`` from its SET commands."""
+    stripped = line.strip()
+    if not stripped or _is_comment_line(stripped):
+        return
+    body = _command_body(stripped)
+    if not body:
+        return
+    prompted_here: Set[str] = set()
+    guarded_line = _set_guarded_by_if(body)
+    states = _Sec001States(percent_state, pending, prompted_here)
+    for part in _split_command_separators(body):
+        _sec001_uses_on_part(issues, states, line_num, part)
+        for parsed in _set_commands_on_line(part):
+            if parsed.kind == "p":
+                prompted_here.add(parsed.name.lower())
+            _sec001_apply_set_command(pending, line_num, parsed, guarded=guarded_line)
+
+
 def check_sec001_setp_dataflow(
     lines: List[str], skip_lines: Optional[Set[int]] = None
 ) -> List[LintIssue]:
     """SEC001: SET /P names later used unquoted in a command."""
     issues: List[LintIssue] = []
     pending: Dict[str, int] = {}
+    block_percent: Dict[str, int] = {}
     ignored = skip_lines or set()
+    deltas = _paren_depth_deltas(lines)
+    depth = 0
     for line_num, line in enumerate(lines, 1):
+        before = depth
+        depth = before + deltas[line_num - 1]
         if line_num in ignored:
             continue
-        stripped = line.strip()
-        if not stripped or _is_comment_line(stripped):
-            continue
-        body = _command_body(stripped)
-        if not body:
-            continue
-        prompted_here: Set[str] = set()
-        for part in _split_command_separators(body):
-            for kind, name, value in _set_commands_on_line(part):
-                if kind == "p":
-                    prompted_here.add(name.lower())
-                _sec001_apply_set_command(pending, line_num, kind, name, value)
-            _sec001_uses_on_part(issues, pending, prompted_here, line_num, part)
+        if before == 0:
+            block_percent = dict(pending)
+        _sec001_scan_line(issues, pending, block_percent, line_num, line)
     return issues
 
 

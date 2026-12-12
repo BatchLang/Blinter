@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "GOTO on the same line does not hide DEL",
+  "lines": {
+    "2": [
+      "SEC003"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "SEC003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

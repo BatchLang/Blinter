@@ -12,6 +12,27 @@ from blinter.rules.helpers import _s011_rule
 from blinter.rules.registry import RULES
 
 
+def _count_batch_arguments(text: str) -> int:
+    """Count arguments, treating a quoted string with spaces as one argument."""
+    count = 0
+    quoted = False
+    in_token = False
+    for char in text:
+        if char == '"':
+            quoted = not quoted
+            if not in_token:
+                count += 1
+                in_token = True
+            continue
+        if char.isspace() and not quoted:
+            in_token = False
+            continue
+        if not in_token:
+            count += 1
+            in_token = True
+    return count
+
+
 def _find_unquoted_separator(param_string: str) -> int:
     """
     Find the position of the first unquoted command separator (&, |).
@@ -116,16 +137,17 @@ def _check_style_issues(
         param_string: str = call_match.group(1)
         separator_pos: int = _find_unquoted_separator(param_string)
         param_string_before_chain: str = param_string[:separator_pos].strip()
-        params: list[str] = (
-            param_string_before_chain.split() if param_string_before_chain else []
-        )
+        params_count = _count_batch_arguments(param_string_before_chain)
 
-        if len(params) > 5:  # More than 5 parameters
+        if params_count > 5:  # More than 5 parameters
             issues.append(
                 LintIssue(
                     line_number=line_num,
                     rule=RULES["S014"],
-                    context=f"Function call has {len(params)} parameters, consider grouping them",
+                    context=(
+                        f"Function call has {params_count} parameters, "
+                        "consider grouping them"
+                    ),
                 )
             )
 

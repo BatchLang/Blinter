@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "Every usebackq command may escape redirection with one caret",
+  "lines": {},
+  "must_not": [
+    "E030"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "A FOR list in a remark is not a definition",
+  "lines": {
+    "4": [
+      "E006"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "E006"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "ECHO of a FOR statement is not a loop",
+  "lines": {},
+  "must_not": [
+    "W072"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "ECHO colon stays batch",
+  "lines": {
+    "3": [
+      "SEC003"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "SEC003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

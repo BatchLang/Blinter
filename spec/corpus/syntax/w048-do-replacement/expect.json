@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "A replacement in the DO command does not fix FOR /F parsing",
+  "lines": {
+    "2": [
+      "W048"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "W048"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "EXIT inside a skipped block is not a loop exit",
+  "lines": {
+    "6": [
+      "W004"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "W004"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

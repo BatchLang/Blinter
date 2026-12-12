@@ -176,7 +176,7 @@ rules:
   severity: ERROR
   explanation: CD and CD /D cannot use a UNC path as the working directory. cmd.exe
     sets ERRORLEVEL 1 and continues.
-  recommendation: Use PUSHD \server\share then POPD. PUSHD maps a temporary drive for a UNC path.
+  recommendation: Use PUSHD \\server\\share then POPD. PUSHD maps a temporary drive for a UNC path.
   checker: regex
 - code: E028
   name: Complex quote escaping error

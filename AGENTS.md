@@ -120,7 +120,7 @@ Every rule in `rules.yaml` must have at least one corpus assertion. `spec/corpus
 - A release bump must also update the pinned version in `mega-linter-plugin-blinter/blinter.megalinter-descriptor.yml` and `docs/MegaLinter.md` (checked by `tests/test_megalinter_plugin.py`), refresh `uv.lock`, and add a dated section to `CHANGELOG.md`.
 - Record user-visible changes under `## [Unreleased]` in `CHANGELOG.md`.
 - Write clear, imperative commit messages, for example "Add W064 rule for X" or "Fix false positive in E019".
-- Documentation belongs in `docs/`, except `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md` and this file.
+- Documentation belongs in `docs/`, except `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md` and this file. `docs7/` is the Docs7 site.
 
 ## Do not commit
 

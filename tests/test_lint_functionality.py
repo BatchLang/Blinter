@@ -1670,20 +1670,6 @@ if errorlevel 1 echo Error
         finally:
             os.unlink(temp_file)
 
-    def test_w028_without_errorlevel_test_is_quiet(self) -> None:
-        """A .bat SET that never tests ERRORLEVEL is not W028."""
-        content = """@ECHO OFF
-set myvar=test
-exit /b 0
-"""
-        temp_file = self.create_temp_batch_file(content, ".bat")
-        try:
-            issues = lint_batch_file(temp_file)
-            rule_codes = [issue.rule.code for issue in issues]
-            assert "W028" not in rule_codes
-        finally:
-            os.unlink(temp_file)
-
     def test_w029_16bit_command(self) -> None:
         """Test W029: 16-bit command in 64-bit context."""
         content = """@ECHO OFF

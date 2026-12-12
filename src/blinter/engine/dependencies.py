@@ -16,6 +16,7 @@ from blinter.io.discovery import is_path_under_root, refuses_open
 from blinter.io.encoding import _validate_and_read_file
 from blinter.logging_config import logger
 from blinter.parsing.context import _is_blank_or_comment
+from blinter.parsing.embedded import _detect_embedded_script_blocks
 from blinter.parsing.structure import _collect_set_variables
 
 _CALL_SCRIPT_PATTERN = re.compile(
@@ -466,7 +467,9 @@ def _collect_script_vars_deep(
     )
     called_vars: Set[str] = set()
     if called_lines is not None:
-        called_vars = _collect_set_variables(called_lines)
+        called_vars = _collect_set_variables(
+            called_lines, _detect_embedded_script_blocks(called_lines)
+        )
         called_vars.discard("__DYNAMIC_VARS__")
 
         for nested_script in _extract_called_scripts(

@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "A substring assignment still holds the prompted value",
+  "lines": {
+    "4": [
+      "SEC001"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "SEC001"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

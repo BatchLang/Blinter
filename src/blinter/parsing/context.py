@@ -522,8 +522,14 @@ def _scan_word_at(text: str, index: int, word: str) -> bool:
 
 
 def _is_echo_statement(stripped: str) -> bool:
-    """Return True when the line is an ECHO output statement."""
-    return stripped.startswith(("echo ", "echo\t", "@echo ", "@echo\t"))
+    """Return True when the line is an ECHO output statement.
+
+    ``echo:text`` is ECHO. ``echo-tool`` is a different command name.
+    """
+    lowered = stripped.lower()
+    return lowered.startswith(
+        ("echo ", "echo\t", "echo:", "@echo ", "@echo\t", "@echo:")
+    )
 
 
 def _command_body(line: str) -> str:
@@ -812,6 +818,29 @@ def _set_line_without_dangerous_substitution(stripped: str) -> bool:
     return dangerous_in_substitution is None
 
 
+def _segment_is_harmless(segment: str) -> bool:
+    """Return True when one command segment cannot be the dangerous command."""
+    stripped = segment.strip().lower()
+    if _is_echo_statement(stripped):
+        return True
+    if re.match(r"goto(?:[\s:]|$)", stripped):
+        return True
+    return _set_line_without_dangerous_substitution(stripped)
+
+
+def _goto_line_is_only_harmless(line: str) -> bool:
+    """Return True when ``goto:`` does not share the line with another command.
+
+    ``del *.* & goto:eof`` still runs DEL. The GOTO does not make that line safe.
+    """
+    if not re.search(r"\bgoto(?::|\s+:)", line.strip().lower()):
+        return False
+    segments = _command_segments(line)
+    if not segments:
+        return True
+    return all(_segment_is_harmless(segment) for segment in segments)
+
+
 def _is_command_in_safe_context(line: str) -> bool:
     """
     Check if a potentially dangerous command is in a safe context.
@@ -835,9 +864,7 @@ def _is_command_in_safe_context(line: str) -> bool:
     if _is_echo_statement(stripped):
         return True
 
-    if re.search(r"\bgoto(?::|\s+:)", stripped) or re.search(
-        r"\bif\s+defined\s+", stripped
-    ):
+    if _goto_line_is_only_harmless(line) or re.search(r"\bif\s+defined\s+", stripped):
         return True
 
     if _set_line_without_dangerous_substitution(stripped):
@@ -899,7 +926,7 @@ def _is_safe_ctx_for_privilege(line: str) -> bool:
         if is_echo_command or is_variable_check:
             return True
 
-    if re.search(r"\bgoto(?::|\s+:)", stripped):
+    if _goto_line_is_only_harmless(line):
         return True
 
     if _set_line_without_dangerous_substitution(stripped):

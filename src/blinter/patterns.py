@@ -153,11 +153,12 @@ SENSITIVE_KEYWORDS: List[str] = [
 ]
 
 CREDENTIAL_PATTERNS = [
-    rf"(?<![A-Za-z0-9_]){keyword}(?![A-Za-z0-9_])\s*=" for keyword in SENSITIVE_KEYWORDS
+    rf"(?<![A-Za-z0-9_]){keyword}(?![A-Za-z0-9_])\s*=\s*\S"
+    for keyword in SENSITIVE_KEYWORDS
 ]
 
 SENSITIVE_ECHO_PATTERNS = [
-    rf"\A(?>.*?\becho\b)(?>.*?(?:%{keyword}%|!{keyword}!|(?<![A-Za-z0-9_]){keyword}(?![A-Za-z0-9_])\s*=))"
+    rf"\A(?>.*?\becho\b)(?>.*?(?:%{keyword}(?::[^%]*)?%|!{keyword}(?::[^!]*)?!|(?<![A-Za-z0-9_]){keyword}(?![A-Za-z0-9_])\s*=\s*\S))"
     for keyword in SENSITIVE_KEYWORDS
 ]
 

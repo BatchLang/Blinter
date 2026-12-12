@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "IF ECHO does not leave a backward GOTO",
+  "lines": {
+    "4": [
+      "W004"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "W004"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

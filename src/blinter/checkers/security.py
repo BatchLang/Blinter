@@ -7,6 +7,7 @@ from typing import (
 )
 
 from blinter.checkers.cmd_extended import check_sec001_same_line
+from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import (
     _is_command_in_safe_context,
@@ -34,23 +35,18 @@ def _in_order(*parts: str) -> str:
 
 
 _SC_MUTATION_RE = re.compile(
-    r"(?<![\w.])sc\s+(?:create|config|delete|start|stop|pause|"
+    r"(?<![\w.])sc\s+(?:\\\\\S+\s+)?(?:create|config|delete|start|stop|pause|"
     r"continue|failure|privs|sdset)\b",
     re.IGNORECASE,
 )
-_NET_ACCOUNT_FLAGS = (
-    r"(?:.*\s/(?:add|delete|active|comment|fullname|homedir|"
-    r"passwordchg|passwordreq|times|workstations|expires)\b"
-    r"|\s+\S+\s+\S+)"
-)
-_NET_USER_MUTATION_RE = re.compile(
-    r"(?<![\w.])net\s+user\b" + _NET_ACCOUNT_FLAGS,
+_NET_USER_START_RE = re.compile(r"(?<![\w.])net\s+user\b", re.IGNORECASE)
+_NET_LOCALGROUP_START_RE = re.compile(r"(?<![\w.])net\s+localgroup\b", re.IGNORECASE)
+_NET_FLAG_RE = re.compile(
+    r"(?:^|\s)/(?:add|delete|active|comment|fullname|homedir|"
+    r"passwordchg|passwordreq|times|workstations|expires)\b",
     re.IGNORECASE,
 )
-_NET_LOCALGROUP_MUTATION_RE = re.compile(
-    r"(?<![\w.])net\s+localgroup\b" + _NET_ACCOUNT_FLAGS,
-    re.IGNORECASE,
-)
+_NET_TWO_ARGS_RE = re.compile(r"(?:\s+\S+){2}")
 _NET_SERVICE_RE = re.compile(
     r"(?<![\w.])net\s+(?:start|stop)\s+\S",
     re.IGNORECASE,
@@ -59,8 +55,6 @@ _ADMIN_COMMAND_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\breg\s+add\s+hklm\b", re.IGNORECASE), "reg add hklm"),
     (re.compile(r"\breg\s+delete\s+hklm\b", re.IGNORECASE), "reg delete hklm"),
     (_SC_MUTATION_RE, "sc"),
-    (_NET_USER_MUTATION_RE, "net user"),
-    (_NET_LOCALGROUP_MUTATION_RE, "net localgroup"),
     (_NET_SERVICE_RE, "net start"),
 )
 _EXECUTION_POLICY_BYPASS_PATTERN = _in_order(
@@ -255,6 +249,46 @@ def _append_sec005_issue(issues: List[LintIssue], line_num: int, context: str) -
     )
 
 
+def _chunk_until_separator(text: str, start: int) -> str:
+    """Return ``text`` from ``start`` until the next ``&`` or ``|``."""
+    for index in range(start, len(text)):
+        if text[index] in "&|":
+            return text[start:index]
+    return text[start:]
+
+
+def _net_mutation_in_chunk(chunk: str) -> bool:
+    """Return True when one NET command changes an account or group."""
+    if _NET_FLAG_RE.search(chunk):
+        return True
+    return _NET_TWO_ARGS_RE.match(chunk) is not None
+
+
+def _has_net_account_mutation(text: str, start_re: re.Pattern[str]) -> bool:
+    """Return True when ``start_re`` begins a mutation before the next separator.
+
+    The scan stops at ``&`` or ``|`` so a repeated ``net user&`` stays linear.
+    """
+    for match in start_re.finditer(text):
+        chunk = _chunk_until_separator(text, match.end())
+        if _net_mutation_in_chunk(chunk):
+            logger.debug("NET account mutation in %r", chunk)
+            return True
+    return False
+
+
+def _privilege_command_name(stripped: str) -> str:
+    """Return the SEC005 command name on ``stripped``, or an empty string."""
+    for pattern, command_name in _ADMIN_COMMAND_PATTERNS:
+        if pattern.search(stripped):
+            return command_name
+    if _has_net_account_mutation(stripped, _NET_USER_START_RE):
+        return "net user"
+    if _has_net_account_mutation(stripped, _NET_LOCALGROUP_START_RE):
+        return "net localgroup"
+    return ""
+
+
 def _check_privilege_security(
     stripped: str, line_num: int, lines: Optional[List[str]] = None, line: str = ""
 ) -> List[LintIssue]:
@@ -266,15 +300,13 @@ def _check_privilege_security(
     if line and _is_safe_ctx_for_privilege(line):
         return issues
 
-    for pattern, command_name in _ADMIN_COMMAND_PATTERNS:
-        if pattern.search(stripped):
-            if not _should_skip_sec005(lines, line_num):
-                _append_sec005_issue(
-                    issues,
-                    line_num,
-                    f"Command '{command_name}' may require administrator privileges",
-                )
-            break
+    command_name = _privilege_command_name(stripped)
+    if command_name and not _should_skip_sec005(lines, line_num):
+        _append_sec005_issue(
+            issues,
+            line_num,
+            f"Command '{command_name}' may require administrator privileges",
+        )
 
     return issues
 

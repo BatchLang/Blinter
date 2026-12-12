@@ -371,7 +371,7 @@ Line 5: Missing '@ECHO OFF' at top of file (S001)
   
   # Good - Only on parameters and FOR variables
   echo %~n1
-  echo %~f%%i  :: in FOR loop
+  echo %%~fi  :: in FOR loop
   ```
 
 - **FOR loop variable syntax**: Error on incorrect %/% usage in batch files
@@ -430,7 +430,7 @@ Line 5: Missing '@ECHO OFF' at top of file (S001)
   # Instead of APPEND: Modify PATH or use full paths
   SET "PATH=%PATH%;C:\DATA"
   # Instead of NET PRINT: Use PowerShell Print cmdlets
-  Get-Printer | Format-Table
+  powershell -Command "Get-Printer | Format-Table"
   # Instead of DISKCOPY: Use ROBOCOPY or XCOPY
   ROBOCOPY source dest /E
   ```
@@ -619,8 +619,8 @@ Line 5: Missing '@ECHO OFF' at top of file (S001)
   for /f %i in ('dir') do echo %i
   
   # Good - Explicit parsing options
-  for /f "tokens=1,2 delims=," %i in (data.csv) do echo %i %j
-  for /f "tokens=*" %i in ('dir') do echo %i
+  for /f "tokens=1,2 delims=," %%i in (data.csv) do echo %%i %%j
+  for /f "tokens=*" %%i in ('dir') do echo %%i
   ```
 
 - **IF comparison quoting**: Warn when IF comparisons lack proper quoting
@@ -1173,7 +1173,8 @@ Line 5: Missing '@ECHO OFF' at top of file (S001)
   
   # Good - Combined operations where possible
   set "temp=%original:old1=new1%"
-  set "var=%temp:old2=new2:~0,10%"
+  set "var=%temp:old2=new2%"
+  set "var=%var:~0,10%"
   ```
 
 - **DIR command optimization**: Suggest /B flag for performance when processing output
@@ -1184,7 +1185,7 @@ Line 5: Missing '@ECHO OFF' at top of file (S001)
   
   # Good - /B flag for bare format
   dir /b *.txt | findstr "test"
-  for /f %i in ('dir /b *.log') do echo %i
+  for /f %%i in ('dir /b *.log') do echo %%i
   ```
 
 - **Unnecessary command output**: Detect commands producing unwanted output

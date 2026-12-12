@@ -52,7 +52,11 @@ _SCRIPT_CONTINUATION_PATTERNS: Dict[str, List[str]] = {
     ],
 }
 
-_ECHO_COMMAND_RE = re.compile(r"^@?echo(?:\s|\()", re.IGNORECASE)
+_ECHO_COMMAND_RE = re.compile(r"^@?echo(?:\s|\(|:)", re.IGNORECASE)
+_SET_BATCH_RE = re.compile(
+    r'^set(?:\s+/[aApP])?\s+"?[A-Za-z_][A-Za-z0-9_]*\s*=',
+    re.IGNORECASE,
+)
 _PS_CMDLET_RE = re.compile(
     r"(?<![\w.\\/:-])(?:Get|Set|New|Write|Add|Remove|Test|Start|Stop|Invoke|"
     r"Where|ForEach|Out|Join|Split|Select|Convert|Import|Export|Format|"
@@ -77,12 +81,13 @@ def _powershell_starts_block(stripped: str) -> bool:
     """
     if _ECHO_COMMAND_RE.match(stripped):
         return False
+    # A SET value may contain ``$env:NAME`` without being PowerShell.
+    if _SET_BATCH_RE.match(stripped):
+        return False
     if _PS_BLOCK_START_RE.search(stripped) or _PS_SCOPE_VAR_RE.search(stripped):
         return True
     if re.match(r"param\s*\(", stripped, re.IGNORECASE):
         return True
-    if re.match(r"set\s+[A-Za-z_][A-Za-z0-9_]*\s*=", stripped, re.IGNORECASE):
-        return False
     return _PS_CMDLET_RE.search(stripped) is not None
 
 

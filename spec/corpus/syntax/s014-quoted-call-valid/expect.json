@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "One quoted CALL argument is not six parameters",
+  "lines": {},
+  "must_not": [
+    "S014"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

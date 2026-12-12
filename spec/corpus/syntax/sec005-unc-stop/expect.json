@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "SC stop on a named server is SEC005",
+  "lines": {
+    "2": [
+      "SEC005"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "SEC005"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -90,18 +90,50 @@ def _check_echo_unicode_risk(stripped: str) -> bool:
     return bool(re.search(r"[\x00-\x1f\x7f-\xff]", echo_content))
 
 
+def _strip_trailing_output_redirect(text: str) -> str:
+    """Remove one trailing ``>file`` or ``>>file``. Leave ``<file`` in place.
+
+    The scan is a single backward pass. An unquoted filename stops at ``<``
+    and ``>`` so ``>out.txt<input.txt`` does not swallow the input redirect.
+    """
+    end = len(text)
+    while end > 0 and text[end - 1].isspace():
+        end -= 1
+    if end == 0:
+        return text
+    if text[end - 1] == '"':
+        name_start = text.rfind('"', 0, end - 1)
+        if name_start < 0:
+            return text
+    else:
+        name_start = end
+        while name_start > 0 and text[name_start - 1] not in " \t<>|":
+            name_start -= 1
+        if name_start == end:
+            return text
+    operator = name_start
+    while operator > 0 and text[operator - 1].isspace():
+        operator -= 1
+    if operator == 0 or text[operator - 1] != ">":
+        return text
+    operator -= 1
+    if operator > 0 and text[operator - 1] == ">":
+        operator -= 1
+    if (
+        operator > 0
+        and text[operator - 1].isdigit()
+        and (operator == 1 or text[operator - 2].isspace())
+    ):
+        operator -= 1
+    return text[:operator].rstrip()
+
+
 def _check_search_unicode_risk(stripped: str) -> bool:
     """Check for Unicode risks in findstr/find commands."""
     if not all(ord(c) < 128 for c in stripped):
         return True
-    # A trailing redirect is not Unicode content.
-    body = re.sub(
-        r"\s*(?:\d)?>>?\s*(?:nul|\"[^\"]*\"|\S+)\s*$",
-        "",
-        stripped,
-        count=1,
-        flags=re.IGNORECASE,
-    )
+    # A trailing output redirect is not Unicode content. An input redirect is.
+    body = _strip_trailing_output_redirect(stripped)
     if "<" in body or ">" in body:
         return True
     # Only flag switches known to affect Unicode handling (/u, /g, /p)

@@ -171,9 +171,37 @@ _SETLOCAL_STATE_RE = re.compile(
 )
 
 
+def _without_redirection_targets(line: str) -> str:
+    """Drop ``>file`` and ``<file`` so a filename is not a SETLOCAL option."""
+    kept: list[str] = []
+    index = 0
+    length = len(line)
+    while index < length:
+        char = line[index]
+        if char in "<>":
+            while index < length and line[index] in "<>":
+                index += 1
+            while index < length and line[index].isspace():
+                index += 1
+            if index < length and line[index] == '"':
+                index += 1
+                while index < length and line[index] != '"':
+                    index += 1
+                index = min(index + 1, length)
+                continue
+            while (
+                index < length and not line[index].isspace() and line[index] not in "<>"
+            ):
+                index += 1
+            continue
+        kept.append(char)
+        index += 1
+    return "".join(kept)
+
+
 def _setlocal_sets_interpreter_state(line: str) -> bool:
     """Return True when SETLOCAL turns command extensions on or off."""
-    return _SETLOCAL_STATE_RE.search(line) is not None
+    return _SETLOCAL_STATE_RE.search(_without_redirection_targets(line)) is not None
 
 
 def _check_performance_issues(  # pylint: disable=too-many-arguments,too-many-positional-arguments

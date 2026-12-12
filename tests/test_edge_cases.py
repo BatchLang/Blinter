@@ -5190,7 +5190,7 @@ class TestSuppressionCommentParsing:
             suppressions = _parse_suppression_comments(
                 ["REM LINT:IGNORE E09\n", "echo x\n"]
             )
-        assert not suppressions.get(2)
+        assert 2 not in suppressions
         assert any("E09" in record.message for record in caplog.records)
 
     def test_even_caret_ampersand_starts_a_directive(self) -> None:

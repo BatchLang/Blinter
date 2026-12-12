@@ -164,8 +164,10 @@ entries:
   - syntax/w054-digit-var-delayed-valid
   - integration/delayed-expansion-no-p026
   - integration/follow-calls-e006
+  - integration/follow-calls-payload-set
   - syntax/e006-comment-set
   - syntax/e006-for-valid
+  - syntax/e006-rem-for-name
   - integration/p002-code-duplication
   - integration/p008-delayed-not-enabled
   - integration/sec010-sensitive-echo
@@ -533,6 +535,7 @@ entries:
   - syntax/e033-expansion-percent-valid
   - syntax/e030-escaped-ampersand-valid
   - syntax/e030-usebackq-caret-valid
+  - syntax/e030-second-usebackq-valid
   - syntax/e031-single-level-escape-valid
   - syntax/e032-continuation-no-space-valid
 - construct: Smart/curly quotes in source
@@ -583,6 +586,7 @@ entries:
   - integration/p027-setlocal-nesting
   - syntax/p003-setlocal-with-set-valid
   - syntax/p003-setlocal-extensions-valid
+  - syntax/p003-redirect-state
   - syntax/p004-delayed-used-valid
   - syntax/p008-delayed-enabled-valid
   - syntax/p008-endlocal-exit-block-valid
@@ -814,6 +818,8 @@ entries:
   - syntax/s023-documented-timeout-valid
   - syntax/s024-simple-commands-valid
   - syntax/s026-no-continuation-valid
+  - syntax/s026-spaced-caret
+  - syntax/s014-quoted-call-valid
   - syntax/s027-blank-line-around-block-valid
 - construct: Compatibility, portability, and environment warnings
   sources:
@@ -850,6 +856,10 @@ entries:
   - W060
   corpus:
   - syntax/w006-ping-no-timeout
+  - syntax/w004-if-echo
+  - syntax/w004-embedded-exit
+  - syntax/w011-input-redirect
+  - syntax/w028-same-line-valid
   - integration/w007-locked-path
   - syntax/w008-path-modification
   - syntax/w009-older-windows-cmd
@@ -985,6 +995,7 @@ entries:
   - syntax/e038-for-f-tokens-delims-valid
   - syntax/w048-for-f-csv
   - syntax/w048-prefixed-fields-valid
+  - syntax/w048-do-replacement
   - syntax/for-f-delims-only-valid
   - syntax/w063-for-f-token-overflow
   - syntax/w063-for-f-token-valid
@@ -1063,6 +1074,17 @@ entries:
   - syntax/sec005-net-use-valid
   - syntax/sec005-sc-word-valid
   - syntax/sec005-sc-stop
+  - syntax/sec005-unc-stop
+  - syntax/sec005-goto-same-line
+  - syntax/sec003-goto-same-line
+  - syntax/sec003-after-set-env
+  - syntax/sec003-after-echo-colon
+  - syntax/sec008-clear-valid
+  - syntax/sec010-substring
+  - syntax/sec011-for-var
+  - syntax/sec001-block-percent
+  - syntax/sec001-substring-keeps
+  - syntax/sec001-if-keeps
   - syntax/sec005-localgroup
   - integration/sec014-unescaped-input
   - integration/sec014-echo-unquoted
@@ -1263,6 +1285,7 @@ entries:
   corpus:
   - syntax/e049-trailing-bang
   - syntax/e049-trailing-bang-valid
+  - syntax/e049-paired-tail
 - construct: Argument 0 inside a FOR loop of the same letter
   sources:
   - cmd.exe parameter expansion
@@ -1273,3 +1296,5 @@ entries:
   corpus:
   - syntax/w072-for-param-zero
   - syntax/w072-for-other-var-valid
+  - syntax/w072-capital-n-valid
+  - syntax/w072-echo-for-valid

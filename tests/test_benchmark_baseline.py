@@ -80,6 +80,18 @@ def _s003_cpu_seconds(script: Path) -> float:
     return time.process_time() - start
 
 
+def _scale_within_limit(small: float, large: float, factor: int) -> bool:
+    """Return True when ``large`` is at most ``factor`` times ``small``.
+
+    Both samples under 50ms are clock noise. Once the longer sample leaves
+    that floor, the ratio uses the measured shorter time, so 0.020s versus
+    0.320s fails an 8x limit.
+    """
+    if small < 0.05 and large < 0.05:
+        return True
+    return large <= small * factor
+
+
 def _assert_scales_within(
     small_script: Path,
     large_script: Path,
@@ -98,9 +110,9 @@ def _assert_scales_within(
     for _ in range(_SCALING_ATTEMPTS):
         small = min(small, cpu_seconds(small_script))
         large = min(large, cpu_seconds(large_script))
-        if large <= max(small, 0.05) * factor:
+        if _scale_within_limit(small, large, factor):
             return
-    assert large <= max(small, 0.05) * factor, (
+    assert _scale_within_limit(small, large, factor), (
         f"large input took {large:.3f}s against {small:.3f}s for the small one "
         f"(limit {factor}x) in all {_SCALING_ATTEMPTS} attempts"
     )

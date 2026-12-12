@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "ECHO of a modified password expansion is SEC010",
+  "lines": {
+    "2": [
+      "SEC010"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "SEC010"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

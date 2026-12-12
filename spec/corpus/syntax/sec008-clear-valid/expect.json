@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "Clearing a credential variable stores nothing",
+  "lines": {},
+  "must_not": [
+    "SEC008"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}
