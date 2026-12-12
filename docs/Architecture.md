@@ -176,6 +176,8 @@ The scaling checks in the same test module still run there.
 
 GitHub Actions compiles a Nuitka `--mode=onefile` binary via [`scripts/build_exe.py`](../scripts/build_exe.py). The compile jobs are `test-windows-exe` and `test-unix-exe`. Release jobs only package those smoke-tested binaries; they do not run Nuitka again.
 
+Those jobs create the build environment with [`scripts/install_nuitka_venv.py`](../scripts/install_nuitka_venv.py). Its Python is `UV_PYTHON`, which `setup-uv` sets from the job's `python-version`.
+
 Windows uses `--msvc=latest` (Visual Studio 2022 / MSVC 14.3+, required for Python 3.14).
 `windows-latest` produces the **Windows x64** executable, and `windows-11-arm` produces the **Windows ARM64** executable.
 The x64 build also runs on Windows 11 ARM64 through Prism emulation. There is no 32-bit build.

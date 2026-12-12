@@ -165,6 +165,7 @@ jobs:
           cache-suffix: ${{ github.job }}-${{ matrix.arch }}
           activate-environment: true
 
+      # UV_PYTHON comes from python-version on the Install uv step.
       - name: Install Nuitka build dependencies
         env:
           CHARSET_NORMALIZER_USE_MYPYC: "0"
@@ -229,6 +230,7 @@ jobs:
           sudo apt-get install -y ccache
           ccache --version
 
+      # UV_PYTHON comes from python-version on the Install uv step.
       - name: Install Nuitka build dependencies
         env:
           CHARSET_NORMALIZER_USE_MYPYC: "0"

@@ -2,6 +2,12 @@
 
 All notable changes to Blinter are documented in this file. Release tags follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The Nuitka build environment takes its Python from `UV_PYTHON`, which CI sets from the job's `python-version`
+
 ## [1.1.78] - 2026-12-12
 
 ### Fixed

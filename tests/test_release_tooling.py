@@ -53,6 +53,12 @@ from scripts.extract_release_notes import (
     main as extract_release_notes_main,
     write_github_release_notes,
 )
+from scripts.install_nuitka_venv import (
+    _ROOT,
+    _commands,
+    _python_version,
+    main as install_nuitka_venv_main,
+)
 from tests.conftest import get_project_version
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -207,8 +213,20 @@ class TestBuildExe:
             encoding="utf-8"
         )
         assert ci_text.count("python scripts/install_nuitka_venv.py") == 2
+        assert installer.count("UV_PYTHON") >= 1
+        assert '"3.14"' not in installer
         assert "--no-binary" in installer
         assert "charset-normalizer" in installer
+        for job_name, next_job in (
+            ("test-windows-exe", "test-unix-exe"),
+            ("test-unix-exe", "codeql"),
+        ):
+            job = ci_text.split(f"  {job_name}:", maxsplit=1)[1].split(
+                f"  {next_job}:",
+                maxsplit=1,
+            )[0]
+            install_at = job.index("python scripts/install_nuitka_venv.py")
+            assert "python-version:" in job[:install_at]
         assert ci_text.count('CHARSET_NORMALIZER_USE_MYPYC: "0"') == 2
         assert "install_nuitka_build.py" not in ci_text
         assert "run_venv.py" not in ci_text
@@ -532,6 +550,74 @@ class TestBuildExe:
         )
         run = mocker.patch("scripts.build_exe.run_nuitka", return_value=0)
         assert main([]) == 2
+        run.assert_not_called()
+
+
+class TestInstallNuitkaVenv:
+    """Tests for the Nuitka build environment installer."""
+
+    def test_python_version_reads_uv_python(self) -> None:
+        """The venv interpreter is the UV_PYTHON value."""
+        assert _python_version({"UV_PYTHON": "3.15"}) == "3.15"
+        assert _python_version({"UV_PYTHON": "  3.14.2  "}) == "3.14.2"
+
+    def test_python_version_rejects_missing_or_whitespace(self) -> None:
+        """A missing or multi-word pin must not create a venv."""
+        assert _python_version({}) is None
+        assert _python_version({"UV_PYTHON": ""}) is None
+        assert _python_version({"UV_PYTHON": "3.14 3.15"}) is None
+
+    def test_commands_pin_only_the_venv_interpreter(self) -> None:
+        """Package installs target ./venv, not a second interpreter pin."""
+        commands = _commands("3.15")
+        assert commands[0] == ("uv", "venv", "venv", "--python", "3.15")
+        for command in commands[1:]:
+            python_flag = command.index("--python")
+            assert command[python_flag + 1] == "venv"
+
+    def test_main_runs_uv_with_uv_python(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
+        """CI's UV_PYTHON is the only interpreter passed to uv venv."""
+        monkeypatch.setenv("UV_PYTHON", "3.15")
+        completed = subprocess.CompletedProcess(args=(), returncode=0)
+        run = mocker.patch(
+            "scripts.install_nuitka_venv.subprocess.run",
+            return_value=completed,
+        )
+        assert install_nuitka_venv_main() == 0
+        assert run.call_count == 4
+        assert run.call_args_list[0].args[0] == (
+            "uv",
+            "venv",
+            "venv",
+            "--python",
+            "3.15",
+        )
+        for call in run.call_args_list:
+            assert call.kwargs["cwd"] == _ROOT
+            assert call.kwargs["check"] is False
+
+    def test_main_stops_after_uv_failure(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
+        """A failed uv command is returned and later installs do not run."""
+        monkeypatch.setenv("UV_PYTHON", "3.14")
+        completed = subprocess.CompletedProcess(args=(), returncode=4)
+        run = mocker.patch(
+            "scripts.install_nuitka_venv.subprocess.run",
+            return_value=completed,
+        )
+        assert install_nuitka_venv_main() == 4
+        assert run.call_count == 1
+
+    def test_main_rejects_unset_uv_python(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
+        """The installer does not guess an interpreter when UV_PYTHON is unset."""
+        monkeypatch.delenv("UV_PYTHON", raising=False)
+        run = mocker.patch("scripts.install_nuitka_venv.subprocess.run")
+        assert install_nuitka_venv_main() == 1
         run.assert_not_called()
 
 
