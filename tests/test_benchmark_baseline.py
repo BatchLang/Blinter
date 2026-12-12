@@ -81,15 +81,18 @@ def _s003_cpu_seconds(script: Path) -> float:
 
 
 _CLOCK_NOISE_S = 0.05
-_TIMER_RESOLUTION_S = 0.01
+# Windows time.process_time advances in 15.625ms ticks. One tick is not a
+# measured duration, so the ratio uses at least two.
+_TIMER_RESOLUTION_S = 2 / 64
 
 
 def _scale_within_limit(small: float, large: float, factor: int) -> bool:
     """Return True when ``large`` is at most ``factor`` times ``small``.
 
-    Both samples under 50ms are clock noise. A shorter sample below the
-    timer resolution is not a measured zero: 0.000s versus 0.094s still
-    passes a 16x limit, while 0.020s versus 0.320s fails an 8x limit.
+    Both samples under 50ms are clock noise. A shorter sample below two
+    Windows ticks is not a measured duration: 0.000s versus 0.094s still
+    passes a 16x limit, and 0.016s versus 0.141s passes an 8x limit, while
+    0.020s versus 0.320s fails that 8x limit.
     """
     if small < _CLOCK_NOISE_S and large < _CLOCK_NOISE_S:
         return True
@@ -143,6 +146,7 @@ def test_scaling_check_tolerates_one_spike_but_not_a_regression(
     with pytest.raises(AssertionError, match="in all 3 attempts"):
         _assert_scales_within(small, large, 8)
     assert _scale_within_limit(0.0, 0.094, 16)
+    assert _scale_within_limit(0.015625, 0.140625, 8)
     assert not _scale_within_limit(0.020, 0.320, 8)
 
 
