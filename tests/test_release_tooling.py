@@ -580,7 +580,9 @@ class TestInstallNuitkaVenv:
     ) -> None:
         """CI's UV_PYTHON is the only interpreter passed to uv venv."""
         monkeypatch.setenv("UV_PYTHON", "3.15")
-        completed = subprocess.CompletedProcess(args=(), returncode=0)
+        completed: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(
+            args=(), returncode=0
+        )
         run = mocker.patch(
             "scripts.install_nuitka_venv.subprocess.run",
             return_value=completed,
@@ -603,7 +605,9 @@ class TestInstallNuitkaVenv:
     ) -> None:
         """A failed uv command is returned and later installs do not run."""
         monkeypatch.setenv("UV_PYTHON", "3.14")
-        completed = subprocess.CompletedProcess(args=(), returncode=4)
+        completed: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(
+            args=(), returncode=4
+        )
         run = mocker.patch(
             "scripts.install_nuitka_venv.subprocess.run",
             return_value=completed,
