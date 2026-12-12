@@ -167,6 +167,7 @@ class TestBuildExe:
         assert "--include-package=blinter" not in command
         assert "--include-package-data=blinter" not in command
         assert "--include-module=charset_normalizer" in command
+        assert "--include-module=_bisect" not in command
         assert (
             "--include-data-files=pyproject.toml=blinter/pyproject.toml" not in command
         )

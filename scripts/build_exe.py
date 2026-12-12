@@ -263,6 +263,9 @@ def build_nuitka_command(
 ) -> list[str]:
     """Return the Nuitka CLI used to produce the onefile executable."""
     filename = output_filename(windows=windows)
+    # _bisect is omitted on purpose. Nuitka compiles bisect.py into the
+    # executable, and the anti-bloat note is the cost of that compiled search
+    # versus shipping the accelerator as another unpacked extension.
     command: list[str] = [
         python_executable,
         "-m",
