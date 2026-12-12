@@ -1,6 +1,6 @@
 {
   "repo": "https://github.com/BatchLang/batch-spec",
-  "ref": "v0.72.9",
-  "commit": "9fe23132c8d4b7dabd0babb16c52df2a28073b24",
+  "ref": "v0.72.10",
+  "commit": "027c701e0146eb09c965c7f1493ce5b14f6605e9",
   "path": "vendor/batch-spec"
 }

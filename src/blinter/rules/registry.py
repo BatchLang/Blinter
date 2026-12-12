@@ -190,8 +190,8 @@ RULES: Dict[str, Rule] = {
         code="E027",
         name="UNC path used as working directory",
         severity=RuleSeverity.ERROR,
-        explanation="UNC paths cannot be used as working directories with CD command",
-        recommendation="Use PUSHD \\server\\share\\ ... POPD pattern instead of CD for UNC paths",
+        explanation="CD and CD /D cannot use a UNC path as the working directory. cmd.exe sets ERRORLEVEL 1 and continues.",
+        recommendation="Use PUSHD \\server\\share then POPD. PUSHD maps a temporary drive for a UNC path.",
     ),
     "E028": Rule(
         code="E028",

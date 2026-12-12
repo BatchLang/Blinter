@@ -2,18 +2,24 @@
 
 All notable changes to Blinter are documented in this file. Release tags follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.78] - 2026-12-12
 
 ### Fixed
 
 - Embedded PowerShell after a data label stays skipped, including `if ($…)`, `Set-StrictMode`, and `$script:name`. `<#` inside `echo` no longer hides the following batch lines. A `<# :batch` body is linted as batch because cmd.exe runs it. A label whose following lines are only that payload is not reported as dead batch code
 - SEC011 fires when `cd`, `copy`, `move`, or `del` combines `..` with a parameter or variable. A literal parent path such as `cd ..` does not. SEC008 matches a credential word only as a whole SET name. SEC010 matches ECHO of a credential variable or `keyword=value`, not a prompt that only mentions the word
 - `goto:label`, `goto:eof`, `call:label`, and `exit/b` are accepted the same way as the spaced forms. `cd /d \\server\share` is E027. `pushd` to a UNC path is not
+- E027 states that `CD` and `CD /D` cannot use a UNC path as the working directory. cmd.exe sets ERRORLEVEL 1 and continues. `PUSHD` is the form that maps a temporary drive
 - `REM LINT:IGNORE E009 because quotes` suppresses E009. A reason with no code suppresses nothing. An unknown code such as `E09` is a warning and suppresses nothing. `^^&` is a separator, so a directive after it applies. `# &rem LINT:IGNORE-LINE` is the form for a line that is also a PowerShell comment
 - E006 no longer treats `REM set` or `echo set` as a definition, and one dynamic `set "%%~a="` no longer disables undefined-variable checks for the file. Literal names in `for %%a in (FOO BAR)` are still defined
 - W004 no longer warns on a backward menu `goto` when a nearby `if` jumps elsewhere, or when `choice` or `exit` is in that window. An `if` that jumps to the same label is still the loop
 - W028 fires only when a `.bat` file uses `set`, `path`, `prompt`, `assoc`, `ftype`, `append`, or `dpath` and later tests `ERRORLEVEL`
 - UNC paths and device paths (`\\.\` and non-drive `\\?\`) are rejected before they are opened. An existing `blinter.ini` that cannot be read, and a non-positive `max_scan_files`, are configuration errors
+
+### Changed
+
+- Pinned batch-spec to v0.72.10. `exit/b` parses as EXIT, and `CD` and `CD /D` cannot use a UNC working directory
+- The MegaLinter install pin is 1.1.78
 
 ## [1.1.77] - 2026-12-09
 
@@ -901,6 +907,9 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 Older 1.0.x releases are available on the [GitHub Releases](https://github.com/BatchLang/Blinter/releases) page.
 
+[1.1.78]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.78
+[1.1.77]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.77
+[1.1.76]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.76
 [1.1.75]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.75
 [1.1.74]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.74
 [1.1.73]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.73
