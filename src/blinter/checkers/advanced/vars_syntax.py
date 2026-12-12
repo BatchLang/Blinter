@@ -9,7 +9,7 @@ from blinter.parsing.context import (
     _is_blank_or_comment,
     _split_command_separators,
     _split_tokens,
-    _strip_if_predicate,
+    _strip_leading_if_predicates,
 )
 from blinter.rules.expansion_data import VALID_MODIFIERS
 from blinter.rules.helpers import (
@@ -188,12 +188,7 @@ def _prefix_allows_for_f_command(prefix: str) -> bool:
         tokens = tokens[1:]
     while tokens and tokens[0].lower() in ("do", "else"):
         tokens = tokens[1:]
-    while True:
-        stripped = _strip_if_predicate(tokens)
-        if stripped == tokens:
-            break
-        tokens = stripped
-    return not tokens
+    return not _strip_leading_if_predicates(tokens)
 
 
 def _for_do_body_text(lines: list[str], line_number: int) -> str:

@@ -461,6 +461,9 @@ _ESCAPED_JOIN_SYNTAX = frozenset('()"^')
 _paren_depth_cache_var: ContextVar[Optional[Dict[int, tuple[object, List[int]]]]] = (
     ContextVar("paren_depth_cache", default=None)
 )
+_paren_delta_cache_var: ContextVar[Optional[Dict[int, tuple[object, List[int]]]]] = (
+    ContextVar("paren_delta_cache", default=None)
+)
 _defined_vars_cache_var: ContextVar[
     Optional[Dict[int, tuple[object, frozenset[str]]]]
 ] = ContextVar("defined_vars_cache", default=None)
@@ -884,8 +887,18 @@ def _paren_depth_deltas(lines: List[str]) -> List[int]:
     """Return the IF/FOR/group parenthesis change of each physical line.
 
     A caret-joined run is one command. A space after ``if^`` stays, and
-    ``( ) " ^`` at the start of the next line are escaped.
+    ``( ) " ^`` at the start of the next line are escaped. Within one lint
+    pass the scan is cached by the identity of ``lines``.
     """
+    return _identity_cached(
+        _paren_delta_cache_var.get(),
+        lines,
+        lambda: _scan_paren_depth_deltas(lines),
+    )
+
+
+def _scan_paren_depth_deltas(lines: List[str]) -> List[int]:
+    """Scan ``lines`` once for the parenthesis change of each physical line."""
     deltas: List[int] = []
     depth = 0
     run_length = 0
@@ -949,6 +962,7 @@ def _paren_depth_deltas(lines: List[str]) -> List[int]:
 def _begin_paren_depth_pass() -> None:
     """Start a per-lint parenthesis-depth cache for the current context."""
     _paren_depth_cache_var.set({})
+    _paren_delta_cache_var.set({})
 
 
 def _begin_empty_assigned_vars_pass() -> None:

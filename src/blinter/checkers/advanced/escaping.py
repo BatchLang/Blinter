@@ -82,11 +82,35 @@ def _check_improper_caret_escape(
     return issues
 
 
+def _caret_target_sequences(text: str) -> List[str]:
+    """Return each caret run that escapes ``&``, ``|``, ``>``, or ``<``.
+
+    One left-to-right pass. A pattern that lets ``\\^+`` give characters back
+    re-reads a line of carets from every position.
+    """
+    if not any(char in text for char in "&|><"):
+        return []
+    sequences: List[str] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        if text[index] != "^":
+            index += 1
+            continue
+        start = index
+        index += 1
+        while index < length and text[index] == "^":
+            index += 1
+        if index < length and text[index] in "&|><":
+            sequences.append(text[start : index + 1])
+            index += 1
+    return sequences
+
+
 def _check_multilevel_escaping(stripped: str, line_number: int) -> List[LintIssue]:
     """Check for E031: Invalid multilevel escaping."""
     issues: List[LintIssue] = []
-    # Check for incorrect caret counts in multilevel escaping
-    caret_sequences: List[str] = re.findall(r"\^+[&|><]", stripped)
+    caret_sequences = _caret_target_sequences(stripped)
     for seq in caret_sequences:
         caret_count = len(seq) - 1  # -1 for the target character
         # Valid counts follow 2^n-1 pattern: 1, 3, 7, 15...

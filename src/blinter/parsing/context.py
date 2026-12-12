@@ -634,45 +634,62 @@ def _split_tokens(text: str) -> list[str]:
     return tokens
 
 
-def _strip_if_predicate(tokens: list[str]) -> list[str]:
-    """Return tokens of the command an ``IF`` runs, or ``tokens`` unchanged."""
-    if not tokens or tokens[0].lower() != "if":
-        return tokens
-    rest = tokens[1:]
-    while rest and rest[0].lower() in ("/i", "not"):
-        rest = rest[1:]
-    if not rest:
-        return []
-    first = rest[0].lower()
+def _if_command_index(tokens: list[str], index: int) -> int:
+    """Return the index of the command after the IF token at ``index``."""
+    length = len(tokens)
+    if index >= length or tokens[index].lower() != "if":
+        return index
+    return _command_after_if_modifiers(tokens, _skip_if_modifiers(tokens, index + 1))
+
+
+def _skip_if_modifiers(tokens: list[str], cursor: int) -> int:
+    """Move past ``/I`` and ``NOT`` that follow an IF keyword."""
+    length = len(tokens)
+    while cursor < length and tokens[cursor].lower() in ("/i", "not"):
+        cursor += 1
+    return cursor
+
+
+def _command_after_if_modifiers(tokens: list[str], cursor: int) -> int:
+    """Return the command index after one IF predicate starting at ``cursor``."""
+    length = len(tokens)
+    if cursor >= length:
+        return length
+    first = tokens[cursor].lower()
     if first in _IF_UNARY_PREDICATES:
-        return rest[2:]
-    if len(rest) >= 3 and rest[1].lower() in _IF_COMPARISON_OPERATORS:
-        return rest[3:]
-    if "==" in rest[0]:
-        return rest[1:]
-    return rest
+        return min(cursor + 2, length)
+    if cursor + 2 < length and tokens[cursor + 1].lower() in _IF_COMPARISON_OPERATORS:
+        return cursor + 3
+    if "==" in tokens[cursor]:
+        return cursor + 1
+    return cursor
 
 
 def _strip_leading_if_predicates(tokens: list[str]) -> list[str]:
     """Drop every leading IF, so ``if A if B command`` leaves ``command``.
 
     One predicate is the common case. ``if defined A if defined B goto %1``
-    is also a command, and each pass removes exactly one predicate.
+    is also a command. The walk records an index instead of copying the
+    remaining tokens once per IF.
     """
+    index = 0
+    length = len(tokens)
     removed = 0
-    while tokens and tokens[0].lower() == "if":
-        remaining = _strip_if_predicate(tokens)
-        if len(remaining) >= len(tokens):
+    while index < length and tokens[index].lower() == "if":
+        end = _if_command_index(tokens, index)
+        if end <= index:
             break
         removed += 1
-        tokens = remaining
+        index = end
     if removed > 1:
         logger.debug(
             "Stripped %d nested IF predicates; next token is %r",
             removed,
-            tokens[0] if tokens else "",
+            tokens[index] if index < length else "",
         )
-    return tokens
+    if index == 0:
+        return tokens
+    return tokens[index:]
 
 
 def _command_segments(line: str) -> list[str]:

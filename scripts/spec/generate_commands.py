@@ -210,7 +210,7 @@ def generate_patterns_text() -> str:
     sections.append(
         "SENSITIVE_ECHO_PATTERNS = [\n"
         '    rf"\\A(?>.*?\\becho\\b)(?>.*?(?:%{keyword}(?::[^%]*)?%|'
-        '!{keyword}(?::[^!]*)?!|(?<![A-Za-z0-9_]){keyword}'
+        "!{keyword}(?::[^!]*)?!|(?<![A-Za-z0-9_]){keyword}"
         '(?![A-Za-z0-9_])\\s*=\\s*\\S))" '
         "for keyword in SENSITIVE_KEYWORDS\n"
         "]"
