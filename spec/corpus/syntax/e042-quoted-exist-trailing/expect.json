@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "Text after a quoted IF EXIST group is still E042",
+  "lines": {"2": ["E042"]},
+  "must_not": [],
+  "oracle": "run",
+  "rules": ["E042"],
+  "tags": ["syntax"]
+}

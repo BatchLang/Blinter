@@ -28,6 +28,9 @@ entries:
   - syntax/e001-caret-if-rem-valid
   - syntax/e001-caret-label-quote-valid
   - syntax/e001-caret-split-rem-valid
+  - syntax/e001-backtick-echo-valid
+  - syntax/e001-bare-close-valid
+  - syntax/e001-redir-group-valid
 - construct: Text after closing parenthesis inside parenthesized blocks
   sources:
   - MS Learn batch syntax
@@ -43,6 +46,8 @@ entries:
   - syntax/e042-rem-paren-remark-valid
   - syntax/e042-same-line-block
   - syntax/e042-programfiles-x86-valid
+  - syntax/e042-if-argument-paren-valid
+  - syntax/e042-quoted-exist-trailing
 - construct: GOTO label resolution and unreachable flow
   sources:
   - MS Learn goto
@@ -104,6 +109,7 @@ entries:
   - syntax/e036-if-exists-typo
   - syntax/e036-if-exist-valid
   - syntax/e039-if-paren-nextline
+  - syntax/e039-at-if
   - syntax/e039-if-paren-sameline-valid
   - syntax/w021-if-unquoted
   - syntax/e007-empty-var-check
@@ -116,6 +122,16 @@ entries:
   - syntax/conditional-exec-valid
   - syntax/e004-if-exist-alone-valid
   - syntax/w021-quoted-if-valid
+  - syntax/e003-paren-operands-valid
+  - syntax/e003-replacement-equals-valid
+  - syntax/w021-equ-unquoted
+  - syntax/w021-quoted-right
+  - syntax/w021-quoted-left
+  - syntax/e003-equals-before-exist
+  - syntax/e003-exist-then-equals
+  - syntax/e003-glued-compare-valid
+  - syntax/e003-interior-space
+  - syntax/e003-else-glued
 - construct: Path validation, UNC, and hardcoded absolute paths
   sources:
   - MS Learn cd/path
@@ -168,6 +184,8 @@ entries:
   - syntax/e006-comment-set
   - syntax/e006-for-valid
   - syntax/e006-rem-for-name
+  - syntax/e006-replacement-other-var
+  - syntax/e006-set-a-comma-valid
   - integration/p002-code-duplication
   - integration/p008-delayed-not-enabled
   - integration/sec010-sensitive-echo
@@ -233,6 +251,7 @@ entries:
   - syntax/e009-closed-quote-caret-valid
   - syntax/e011-bang-invalid-expansion
   - syntax/e011-invalid-expansion
+  - syntax/e011-path-then-percent
   - syntax/e028-complex-quotes
   - syntax/e028-for-f-empty-find-valid
   - syntax/e028-cmd-c-quotes-valid
@@ -253,8 +272,11 @@ entries:
   - W059
   corpus:
   - syntax/e010-for-missing-do
+  - syntax/e010-at-for
+  - syntax/e010-in-glued
   - syntax/e020-for-var-single-percent
   - syntax/e040-for-do-paren-nextline
+  - syntax/e040-at-for
   - syntax/e040-for-do-paren-sameline-valid
   - syntax/w038-for-r-no-wildcard
   - syntax/for-case-distinct-valid
@@ -338,6 +360,7 @@ entries:
   - syntax/e029-set-a-unbalanced
   - syntax/e022-valid-arithmetic-valid
   - syntax/e023-quoted-set-a-valid
+  - syntax/e023-caret-operator-valid
 - construct: CALL subroutine and GOTO EOF colon rules
   sources:
   - MS Learn goto/call
@@ -516,6 +539,10 @@ entries:
   - syntax/e023-set-a-unquoted
   - syntax/e029-balanced-set-a-valid
   - syntax/w045-decimal-literal-valid
+  - syntax/w045-invalid-digit
+  - syntax/w045-octal-later
+  - syntax/w045-substring-valid
+  - syntax/w045-variable-octal
 - construct: Caret escape, multilevel escaping, and continuation
   sources:
   - vendor/batch-spec/data/expansion.yaml
@@ -531,13 +558,19 @@ entries:
   - syntax/e030-improper-caret
   - syntax/e031-multilevel-caret
   - syntax/e032-continuation-trailing-space
+  - syntax/e032-quoted-caret-valid
   - syntax/e033-double-percent
   - syntax/e033-expansion-percent-valid
   - syntax/e030-escaped-ampersand-valid
   - syntax/e030-usebackq-caret-valid
+  - syntax/e030-useback-caret-valid
   - syntax/e030-second-usebackq-valid
   - syntax/e031-single-level-escape-valid
   - syntax/e032-continuation-no-space-valid
+  - syntax/e030-echo-prefix-caret-valid
+  - syntax/e032-even-caret-space-valid
+  - syntax/e033-caret-percent
+  - syntax/e033-echo-not-first
 - construct: Smart/curly quotes in source
   sources:
   - Unicode not valid as cmd.exe delimiters
@@ -586,7 +619,6 @@ entries:
   - integration/p027-setlocal-nesting
   - syntax/p003-setlocal-with-set-valid
   - syntax/p003-setlocal-extensions-valid
-  - syntax/p003-redirect-state
   - syntax/p004-delayed-used-valid
   - syntax/p008-delayed-enabled-valid
   - syntax/p008-endlocal-exit-block-valid
@@ -858,7 +890,6 @@ entries:
   - syntax/w006-ping-no-timeout
   - syntax/w004-if-echo
   - syntax/w004-embedded-exit
-  - syntax/w011-input-redirect
   - syntax/w028-same-line-valid
   - integration/w007-locked-path
   - syntax/w008-path-modification
@@ -986,6 +1017,8 @@ entries:
   - syntax/w037-for-f-no-eol
   - syntax/e037-for-f-eol-multi
   - syntax/e037-for-f-eol-valid
+  - syntax/e037-eol-quote-valid
+  - syntax/w034-backtick-after-do-valid
   - syntax/e037-for-r-quoted-path-valid
   - syntax/e038-for-f-skip-zero
   - syntax/e038-for-f-skip-invalid
@@ -1005,6 +1038,9 @@ entries:
   - syntax/w063-for-f-tokens-star-suffix-valid
   - syntax/w035-explicit-delims-valid
   - syntax/w048-delims-empty-valid
+  - syntax/e038-for-f-tokens-variable-valid
+  - syntax/w034-quoted-string-valid
+  - syntax/w048-space-placeholder-valid
 - construct: SET variable spacing
   sources:
   - MS Learn set
@@ -1079,6 +1115,7 @@ entries:
   - syntax/sec003-goto-same-line
   - syntax/sec003-after-set-env
   - syntax/sec003-after-echo-colon
+  - syntax/sec003-echo-chain
   - syntax/sec008-clear-valid
   - syntax/sec010-substring
   - syntax/sec011-for-var
@@ -1100,6 +1137,9 @@ entries:
   - syntax/sec004-registry-query-valid
   - syntax/sec005-privilege-checked-valid
   - syntax/sec008-no-credentials-valid
+  - syntax/sec008-embedded-ignore
+  - syntax/sec008-quoted-directive
+  - syntax/sec008-caret-not-directive
   - syntax/sec009-powershell-default-policy-valid
   - syntax/sec009-policy-bypass
   - syntax/sec009-signed-policy-valid
@@ -1225,8 +1265,12 @@ entries:
   - syntax/e045-ver-pipe-valid
   - syntax/e046-malformed-redir
   - syntax/e046-redir-valid
+  - syntax/e046-quoted-redir-valid
   - syntax/e047-for-f-unescaped
+  - syntax/e047-useback-raw
   - syntax/e047-echo-parens-block
+  - syntax/e047-echo-same-line
+  - syntax/e047-echo-open-same-valid
   - syntax/e047-escaped-valid
   - syntax/e047-echo-open-paren-valid
   - syntax/s016-double-colon-lf
@@ -1250,8 +1294,10 @@ entries:
   - syntax/w064-allusersprofile-valid
   - syntax/w065-if-wildcard
   - syntax/w065-if-literal-valid
+  - syntax/w065-wildcard-after-compare-valid
   - syntax/w066-redir-not-at-end
   - syntax/w066-redir-at-end-valid
+  - syntax/w066-quoted-merge-valid
   - syntax/w067-set-system-var
   - syntax/w067-set-custom-valid
   - syntax/w067-path-append-valid
@@ -1261,6 +1307,19 @@ entries:
   - syntax/w069-time-zero-valid
   - syntax/w070-set-and-bat
   - syntax/w070-set-and-cmd-valid
+  - syntax/w070-echo-chain-valid
+  - syntax/e043-command-paren-closer-valid
+  - syntax/e044-caret-else-valid
+  - syntax/e045-redirection-variable-valid
+  - syntax/e045-delayed-redir
+  - syntax/e045-unquoted-redir-valid
+  - syntax/e045-stored-digit
+  - syntax/e045-caret-redir-valid
+  - syntax/e045-delayed-off-bang
+  - syntax/e045-variable-argument
+  - syntax/e047-echo-pipe-group-valid
+  - syntax/e047-echo-then-group-valid
+  - syntax/e047-usebackq-word
   - syntax/w071-errorlevel-stale
   - syntax/w071-errorlevel-first-valid
   - syntax/w071-random-multi
@@ -1285,7 +1344,15 @@ entries:
   corpus:
   - syntax/e049-trailing-bang
   - syntax/e049-trailing-bang-valid
+  - syntax/e049-caret-then-bang
   - syntax/e049-paired-tail
+  - syntax/e049-setlocal-endlocal-valid
+  - syntax/e049-set-before-endlocal
+  - syntax/e049-set-before-setlocal-valid
+  - syntax/e049-endlocal-then-set-valid
+  - syntax/e049-unquoted-one-caret
+  - syntax/e049-unquoted-two-carets-valid
+  - syntax/e049-quoted-two-carets
 - construct: Argument 0 inside a FOR loop of the same letter
   sources:
   - cmd.exe parameter expansion

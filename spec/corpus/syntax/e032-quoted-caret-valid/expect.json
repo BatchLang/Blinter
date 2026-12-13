@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A caret inside an open quote does not continue, so trailing spaces are not E032",
+  "lines": {},
+  "must_not": [
+    "E032"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

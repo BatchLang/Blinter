@@ -10,7 +10,11 @@ import pathlib
 import pytest
 
 from blinter import lint_batch_file
-from blinter.parsing.structure import _build_delayed_expansion_state, _ExitScan
+from blinter.parsing.structure import (
+    _build_delayed_expansion_state,
+    _delayed_stack_before_line,
+    _ExitScan,
+)
 
 
 def test_delayed_expand_at_symbol(tmp_path: pathlib.Path) -> None:
@@ -479,6 +483,25 @@ def test_complex_delayed_exprs(tmp_path: pathlib.Path) -> None:
     assert (
         len(p004_issues) == 0
     ), "Should detect delayed expansion in array syntax !arr[0]!"
+
+
+def test_setlocal_then_endlocal_on_one_line_leaves_delayed_off() -> None:
+    """setlocal EnableDelayedExpansion & endlocal does not leave delayed expansion on."""
+    lines = [
+        "setlocal EnableDelayedExpansion & endlocal",
+        'set "X=value!"',
+    ]
+    assert _build_delayed_expansion_state(lines) == [False, False]
+
+
+def test_stack_before_set_and_endlocal_is_still_enabled() -> None:
+    """The SET on set X=hello!& endlocal still sees the earlier SETLOCAL."""
+    lines = [
+        "setlocal EnableDelayedExpansion",
+        "set X=hello!& endlocal",
+    ]
+    assert _delayed_stack_before_line(lines, 2) == [True]
+    assert _build_delayed_expansion_state(lines) == [True, False]
 
 
 def test_nested_delayed_expansion(tmp_path: pathlib.Path) -> None:

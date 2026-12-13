@@ -83,25 +83,29 @@ If you prefer a standalone executable over pip or uv, use the one-line installer
 Run this from `cmd.exe`. PowerShell 5.1 aliases `curl` to `Invoke-WebRequest` and does not accept `&&`.
 
 ```cmd
-curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd && (call install_blinter.cmd || cd .) && del install_blinter.cmd
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd && set "SCRIPT=%CD%\install_blinter.cmd" && set "BACK=%CD%" && call "%SCRIPT%"
+set ERR=%errorlevel%
+del "%SCRIPT%"
+cd /d "%BACK%"
+cmd /c exit %ERR%
 ```
 
 PowerShell:
 
 ```powershell
-curl.exe -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd; cmd /c "call install_blinter.cmd & del install_blinter.cmd"
+curl.exe -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd; cmd /v:on /c "call `"$pwd\install_blinter.cmd`" & set ERR=!errorlevel! & del `"$pwd\install_blinter.cmd`" & exit /b !ERR!"
 ```
 
 This installs the latest `blinter.exe` for your PC's architecture to `%LOCALAPPDATA%\Programs\Blinter\bin` and adds it to your user `PATH`. Run the installer again to update. It does not update on its own.
-To choose the build yourself, add `x64` or `arm64` after `call install_blinter.cmd`.
+To choose the build yourself, add `x64` or `arm64` after `call "%SCRIPT%"` (Command Prompt) or inside the `call` in the PowerShell line.
 `arm64` is refused on a PC that is not ARM64.
 On ARM64, `x64` still installs and runs through emulation, but `arm64` is the native build and the default.
-Restart your terminal or IDE after installation for `PATH` changes to take effect.
+The Command Prompt where you ran the installer can use `blinter` immediately. Restart other terminals, PowerShell, and your IDE. An elevated Command Prompt is refused; run the installer as a normal user.
 
 **Linux and macOS (bash):**
 
 ```bash
-curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.sh -o install_blinter.sh && bash install_blinter.sh; rm -f install_blinter.sh
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.sh -o install_blinter.sh && bash install_blinter.sh; status=$?; rm -f install_blinter.sh; (exit $status)
 ```
 
 The installer picks the build that matches your machine.
@@ -128,13 +132,17 @@ The script must run as a normal user, not root. Linux needs glibc 2.39 or newer.
 **Standalone executable on Windows (one-line un-installer) via cmd** This removes whichever build is installed, x64 or ARM64:
 
 ```cmd
-curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/uninstall_blinter.cmd -o uninstall_blinter.cmd && (call uninstall_blinter.cmd || cd .) && del uninstall_blinter.cmd
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/uninstall_blinter.cmd -o uninstall_blinter.cmd && set "SCRIPT=%CD%\uninstall_blinter.cmd" && set "BACK=%CD%" && call "%SCRIPT%"
+set ERR=%errorlevel%
+del "%SCRIPT%"
+cd /d "%BACK%"
+cmd /c exit %ERR%
 ```
 
 **Standalone executable on Linux and macOS (one-line un-installer) via bash** This removes the install and the Blinter block from your shell startup files, leaving every other line unchanged:
 
 ```bash
-curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/uninstall_blinter.sh -o uninstall_blinter.sh && bash uninstall_blinter.sh; rm -f uninstall_blinter.sh
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/uninstall_blinter.sh -o uninstall_blinter.sh && bash uninstall_blinter.sh; status=$?; rm -f uninstall_blinter.sh; (exit $status)
 ```
 
 **pip installation:**
@@ -376,7 +384,7 @@ A line that is also a PowerShell comment can carry the directive with no space a
 - `:: LINT:IGNORE <code>` - Alternative comment syntax (also supported)
 - `# &rem LINT:IGNORE-LINE <code>` - Same-line suppression on a PowerShell comment
 
-An unknown code such as `E09` suppresses nothing and is reported as a warning. `^^&` is a command separator, so a directive after it still applies. A single caret before `&` keeps the ampersand escaped.
+An unknown code such as `E09` is skipped and reported as a warning. Later codes on that directive still apply. A directive whose codes are all unknown suppresses nothing. `^^&` is a command separator, so a directive after it still applies. A single caret before `&` keeps the ampersand escaped.
 
 The directive and its rule codes match case-insensitively in ASCII only. `lınt:ıgnore` and `ſEC008` are not a directive or a rule code, so they suppress nothing.
 

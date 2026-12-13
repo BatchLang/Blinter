@@ -1,0 +1,20 @@
+{
+  "config": {},
+  "description": "A literal percent is E033 when ECHO is prefixed or after IF",
+  "lines": {
+    "2": [
+      "E033"
+    ],
+    "3": [
+      "E033"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E033"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

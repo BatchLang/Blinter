@@ -24,6 +24,10 @@ function Get-InstallerPsScriptMap {
                 Fixture      = 'Update-BlinterUserPath.ps1'
                 Placeholders = @{}
             }
+            'write_stop_blinter_script' = @{
+                Fixture      = 'Stop-InstalledBlinter.ps1'
+                Placeholders = @{}
+            }
             'write_crlf_script' = @{
                 Fixture      = 'Write-CrlfScriptCopy.ps1'
                 Placeholders = @{}

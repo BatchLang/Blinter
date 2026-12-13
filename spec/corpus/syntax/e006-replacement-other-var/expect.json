@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "A substitution on the line does not hide another undefined variable (E006)",
+  "lines": {"2": ["E006"]},
+  "must_not": [],
+  "oracle": "run",
+  "rules": ["E006"],
+  "tags": ["syntax"]
+}

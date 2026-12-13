@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "A caret does not escape a percent sign in ECHO (E033)",
+  "lines": {"2": ["E033"]},
+  "must_not": [],
+  "oracle": "run",
+  "rules": ["E033"],
+  "tags": ["syntax"]
+}

@@ -25,7 +25,7 @@ _HEADER = '''\
 # pylint: disable=too-many-lines
 # Rule catalog is intentionally centralized in one module.
 # THIS FILE IS GENERATED — edit spec/data/rules.yaml and run:
-#   py scripts/spec/generate_rules.py
+#   uv run python scripts/spec/generate_rules.py
 
 from typing import Dict
 

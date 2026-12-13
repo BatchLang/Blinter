@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "@for without DO is still a FOR loop (E010)",
+  "lines": {
+    "2": [
+      "E010"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E010"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

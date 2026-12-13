@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "SET && echo in a .bat file still runs the echo (W070 negative)",
+  "lines": {},
+  "must_not": ["W070"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

@@ -11,8 +11,13 @@ from typing import (
     Set,
 )
 
+from blinter.checkers.advanced.vars_syntax import _unquoted_set_a_has_special
 from blinter.checkers.cmd_extended import check_extended_syntax_line
-from blinter.checkers.globals.label_flow import _continuation_body, _for_in_set_open
+from blinter.checkers.globals.label_flow import (
+    _continuation_body,
+    _for_in_is_glued,
+    _for_in_set_open,
+)
 from blinter.checkers.warnings import (
     _strip_double_quoted_strings,
 )
@@ -42,7 +47,11 @@ from blinter.patterns import (
     COMMON_EXTERNAL_TOOLS,
 )
 from blinter.rules.expansion_data import VALID_MODIFIERS
-from blinter.rules.helpers import PERCENT_TILDE_TOKEN_RE, strip_for_metavar_tilde_tokens
+from blinter.rules.helpers import (
+    PERCENT_TILDE_TOKEN_RE,
+    strip_for_metavar_tilde_tokens,
+    strip_percent_expansions,
+)
 from blinter.rules.registry import RULES
 
 
@@ -189,15 +198,30 @@ def _check_if_statement_formatting(
 ) -> List[LintIssue]:
     """Check for IF statement formatting issues (E003)."""
     issues: List[LintIssue] = []
-    issues.extend(_check_if_exists_typo(stripped, line_num))
-    if issues:
-        return issues
+    if re.search(r"\belse\(", stripped, re.IGNORECASE):
+        issues.append(
+            LintIssue(
+                line_number=line_num,
+                rule=RULES["E003"],
+                context="ELSE requires a space before (",
+            )
+        )
+    typos = _check_if_exists_typo(stripped, line_num)
+    if typos:
+        return [*issues, *typos]
     bare_if = _check_grouped_bare_if(stripped, line_num, lines)
     if bare_if:
-        return bare_if
-    if re.match(r'if(?=["\'%!])', stripped, re.IGNORECASE) or re.match(
-        r"if\(", stripped, re.IGNORECASE
-    ):
+        return [*issues, *bare_if]
+    if _wrapping_paren_has_interior_space(stripped):
+        issues.append(
+            LintIssue(
+                line_number=line_num,
+                rule=RULES["E003"],
+                context="Space immediately inside IF parentheses is a syntax error",
+            )
+        )
+        return issues
+    if re.match(r'if(?=["\'%!])', stripped, re.IGNORECASE):
         issues.append(
             LintIssue(
                 line_number=line_num,
@@ -208,11 +232,8 @@ def _check_if_statement_formatting(
         return issues
 
     if_match = _COMPILED_IF_PATTERN.match(stripped)
-    if not if_match:
-        return issues
-
-    if_group_result = if_match.group(1)
-    if if_group_result is None:
+    if_group_result = if_match.group(1) if if_match is not None else None
+    if not isinstance(if_group_result, str):
         return issues
 
     if_content: str = if_group_result.strip()
@@ -250,6 +271,58 @@ def _check_if_statement_formatting(
             )
     issues.extend(_check_if_equals_paren(stripped, line_num))
     return issues
+
+
+def _wrapping_paren_has_interior_space(text: str) -> bool:
+    """Return True for ``if ( 1==1 )``, ``if( 1==1)``, and ``if(1==1 )``.
+
+    ``if(1)==(1)`` and ``if (1==1)`` glue the parentheses to the operands and
+    cmd.exe keeps running. A space or tab immediately inside either wrapping
+    parenthesis is a syntax error when the pair is closed.
+    """
+    match = re.match(r"@?if\b", text, re.IGNORECASE)
+    if match is None:
+        return False
+    rest = text[match.end() :]
+    index = 0
+    while index < len(rest) and rest[index] in " \t":
+        index += 1
+    if index >= len(rest) or rest[index] != "(":
+        return False
+    close_at = _matching_paren(rest, index)
+    if close_at is None or close_at <= index:
+        return False
+    return rest[index + 1] in " \t" or rest[close_at - 1] in " \t"
+
+
+def _matching_paren(text: str, open_at: int) -> Optional[int]:
+    """Return the index of the ``)`` that closes ``text[open_at]``."""
+    depth = 0
+    quote = False
+    cursor = open_at
+    length = len(text)
+    while cursor < length:
+        char = text[cursor]
+        if quote:
+            if char == '"':
+                quote = False
+            cursor += 1
+            continue
+        if char == "^" and cursor + 1 < length:
+            cursor += 2
+            continue
+        if char == '"':
+            quote = True
+            cursor += 1
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return cursor
+        cursor += 1
+    return None
 
 
 def _check_grouped_bare_if(
@@ -303,20 +376,74 @@ def _if_condition_text(stripped: str) -> str:
     return tokens[index]
 
 
+def _closed_paren_operand(text: str) -> bool:
+    """Return True when ``text`` opens with a balanced ``(...)`` operand."""
+    if not text.startswith("("):
+        return False
+    depth = 0
+    for char in text:
+        if char == "(":
+            depth += 1
+            continue
+        if char == ")":
+            depth -= 1
+            if depth == 0:
+                return True
+    return False
+
+
+def _if_comparison_glued_to_paren(condition: str) -> bool:
+    """Return True when a block ``(`` is glued to an IF comparison.
+
+    ``if 1==1(echo hi)`` never runs the echo. ``if (a)==(a) echo YES`` is a
+    comparison of two parenthesized operands, and so is ``if 1==(1) echo NO``
+    when the strings differ.
+    """
+    match = re.search(
+        r"(?:==|\b(?:equ|neq|lss|leq|gtr|geq)\b)",
+        condition,
+        re.IGNORECASE,
+    )
+    if match is None:
+        return False
+    rest = condition[match.end() :]
+    if rest.startswith("("):
+        return not _closed_paren_operand(rest)
+    return re.match(r"[^\s()]+?\(", rest) is not None
+
+
+_LEADING_UNARY_IF_RE = re.compile(
+    r"@?if\s+(?:/i\s+)?(?:not\s+)?(?:exist|defined|errorlevel|cmdextversion)\s+\S+\s+(.*)$",
+    re.IGNORECASE,
+)
+
+
+def _after_leading_unary_if(text: str) -> str:
+    """Return the command after a leading unary IF, which has no ``==``."""
+    current = text.strip()
+    while True:
+        match = _LEADING_UNARY_IF_RE.match(current)
+        if match is None:
+            return current
+        rest = match.group(1)
+        if not isinstance(rest, str):
+            return current
+        current = rest.strip()
+
+
 def _check_if_equals_paren(stripped: str, line_num: int) -> List[LintIssue]:
     """E003: single ``=`` where ``==`` is required, or ``IF a==b(`` glued paren."""
     if not re.match(r"@?if\b", stripped, re.IGNORECASE):
         return []
-    if re.search(
-        r"\bif\s+(?:/i\s+)?(?:not\s+)?(?:exist|defined|errorlevel|cmdextversion)\b",
-        stripped,
-        re.IGNORECASE,
-    ):
+    # ``if exist file echo a=b`` is not a comparison. A later ``if 1=1`` is.
+    stripped = _after_leading_unary_if(stripped)
+    if not re.match(r"@?if\b", stripped, re.IGNORECASE):
         return []
     condition = _if_condition_text(stripped)
     unquoted = _strip_double_quoted_strings(condition)
     issues: List[LintIssue] = []
-    if re.search(r"(?:==|equ|neq|lss|leq|gtr|geq)\S*\(", unquoted, re.IGNORECASE):
+    if _if_comparison_glued_to_paren(_strip_double_quoted_strings(stripped)):
+        logger.debug("E003 glued parenthesis after IF comparison on line %s", line_num)
         issues.append(
             LintIssue(
                 line_number=line_num,
@@ -324,7 +451,8 @@ def _check_if_equals_paren(stripped: str, line_num: int) -> List[LintIssue]:
                 context="IF comparison must have a space before (",
             )
         )
-    without_double_equals = re.sub(r"==", "", unquoted)
+    without_expansions = strip_percent_expansions(unquoted)
+    without_double_equals = re.sub(r"==", "", without_expansions)
     if re.search(r"=", without_double_equals) and not re.search(
         r"\b(equ|neq|lss|leq|gtr|geq)\b", unquoted, re.IGNORECASE
     ):
@@ -343,7 +471,7 @@ def _check_if_block_paren_next_line(lines: list[str], line_num: int) -> List[Lin
     if line_num < 1 or line_num > len(lines):
         return []
     current = lines[line_num - 1].strip()
-    if not re.match(r"if\b", current, re.IGNORECASE):
+    if not re.match(r"@?if\b", current, re.IGNORECASE):
         return []
     if "(" in current:
         return []
@@ -375,7 +503,7 @@ def _check_for_do_paren_next_line(lines: list[str], line_num: int) -> List[LintI
     if line_num < 1 or line_num > len(lines):
         return []
     current = lines[line_num - 1].strip()
-    if not re.match(r"for\b", current, re.IGNORECASE):
+    if not re.match(r"@?for\b", current, re.IGNORECASE):
         return []
     do_match = re.search(r"\bdo\b(.*)$", current, re.IGNORECASE)
     if not do_match:
@@ -688,11 +816,11 @@ def _check_quotes(
     return issues
 
 
-_FOR_COMMAND_RE = re.compile(r"for\s", re.IGNORECASE)
+_FOR_COMMAND_RE = re.compile(r"@?for\s", re.IGNORECASE)
 _FOR_DO_RE = re.compile(r"\bdo(?:\s|\()", re.IGNORECASE)
 # cmd.exe accepts ``do`` only as its own token. ``do(`` is one unexpected
 # token, and ``echo do`` after the set is not the keyword.
-_FOR_DO_TOKEN_RE = re.compile(r"do\s", re.IGNORECASE)
+_FOR_DO_TOKEN_RE = re.compile(r"do(?:\s|$)", re.IGNORECASE)
 _FOR_TRAILING_OPEN_RE = re.compile(r"\(\s*$")
 # The caret that joins a line escapes the next line's first character. A word
 # character is not a delimiter and does not open a block, so ``do^`` / `` echo``
@@ -969,6 +1097,8 @@ def _neutralize_escaped_continuation_character(text: str) -> str:
 def _could_be_for_keyword(text: str) -> bool:
     """Return True when ``text`` may be FOR, including ``f^`` followed by ``or``."""
     body = text.lstrip()
+    if body.startswith("@") and len(body) > 1 and not body[1].isspace():
+        body = body[1:]
     if not body or body[0].lower() != "f":
         return False
     head: List[str] = []
@@ -1109,6 +1239,15 @@ def _check_for_loop_syntax(
         command = joined
     if _FOR_COMMAND_RE.match(command) is None:
         return []
+    if _for_in_is_glued(command):
+        logger.debug("E010 FOR IN is glued to '(' at line %s", line_num)
+        return [
+            LintIssue(
+                line_number=line_num,
+                rule=RULES["E010"],
+                context="FOR IN requires a space before (",
+            )
+        ]
     if _for_loop_has_do(command):
         if not _for_loop_has_do(stripped):
             logger.debug(
@@ -1165,10 +1304,8 @@ def _has_special_variable_patterns(stripped: str) -> bool:
         return True
 
     # Check for escaped percent signs, string replacement, or variables with suffixes
-    return (
-        "%%%%" in stripped
-        or bool(re.search(r"%%?[A-Z0-9_@-]+:.+=.+%%?", stripped, re.IGNORECASE))
-        or bool(re.search(r"%[A-Z0-9_@-]+%[\w.*\\/:]+", stripped, re.IGNORECASE))
+    return "%%%%" in stripped or bool(
+        re.search(r"%%?[A-Z0-9_@-]+:.+=.+%%?", stripped, re.IGNORECASE)
     )
 
 
@@ -1185,6 +1322,15 @@ def _check_variable_expansion(
     # Skip checking if line has special patterns
     if _has_special_variable_patterns(stripped):
         return issues
+
+    # ``%VAR%\path`` and ``%VAR%0`` are complete expansions plus a suffix.
+    # Remove those spans, then still look for a later unclosed percent.
+    stripped = re.sub(
+        r"%[A-Z0-9_@-]+%[\w.*\\/:]+",
+        " ",
+        stripped,
+        flags=re.IGNORECASE,
+    )
 
     # Remove FOR loop variables with modifiers (%%~a, %%~nx1, etc.)
     temp_stripped = re.sub(r"%%~[a-zA-Z]+", "", stripped)
@@ -1462,10 +1608,16 @@ def _check_set_a_expression(stripped: str, line_num: int) -> List[LintIssue]:
         return issues
 
     expression: str = seta_match.group(1)
+    if _unquoted_set_a_has_special(expression):
+        issues.append(
+            LintIssue(
+                line_number=line_num,
+                rule=RULES["E029"],
+                context="SET /A expression with special characters should be quoted",
+            )
+        )
 
-    # Extract only the arithmetic expression, stopping at command separators
-    # Command separators: & | && || (but not when escaped with ^)
-    # Stop at the first unescaped command separator
+    # Parentheses are counted only up to a bare command separator.
     expr_match = re.match(r"^([^&|]*?)(?:\s*(?:[^\\^]|^)[&|]|$)", expression)
     if expr_match:
         expression = expr_match.group(1).strip()
@@ -1481,16 +1633,6 @@ def _check_set_a_expression(stripped: str, line_num: int) -> List[LintIssue]:
             )
         )
 
-    # Check for unquoted expressions with special characters that might cause issues
-    if not (expression.startswith('"') and expression.endswith('"')):
-        if re.search(r"[&|<>^]", expression):
-            issues.append(
-                LintIssue(
-                    line_number=line_num,
-                    rule=RULES["E029"],
-                    context="SET /A expression with special characters should be quoted",
-                )
-            )
     return issues
 
 
@@ -1561,18 +1703,83 @@ _LEADING_GROUP_OPEN_RE = re.compile(r"^@?\(")
 _IF_LINE_RE = re.compile(r"^@?if\b", re.IGNORECASE)
 
 
-def _first_unquoted_open_paren(text: str) -> Optional[int]:
-    """Return the first unquoted '(' that opens a block, skipping NAME(X86)."""
-    in_quotes = False
-    for index, char in enumerate(text):
-        if char == '"' and not _is_caret_escaped(text, index):
-            in_quotes = not in_quotes
-            continue
-        if in_quotes or char != "(" or _is_caret_escaped(text, index):
-            continue
-        if index > 0 and (text[index - 1].isalnum() or text[index - 1] == "_"):
-            continue
+_IF_TOKEN_BREAKS = frozenset(" \t&|<>")
+_IF_UNARY_PREDICATES = frozenset({"defined", "exist", "errorlevel", "cmdextversion"})
+_IF_COMPARISON_OPERATORS = frozenset({"==", "equ", "neq", "lss", "leq", "gtr", "geq"})
+
+
+def _skip_if_ws(text: str, index: int) -> int:
+    """Return the index after spaces and tabs."""
+    while index < len(text) and text[index] in " \t":
+        index += 1
+    return index
+
+
+def _read_if_operand(text: str, index: int) -> int:
+    """Return the index after one IF operand.
+
+    A quoted operand keeps its spaces. Parentheses glued to a name stay in
+    the operand, as in ``PROGRAMFILES(X86)``.
+    """
+    index = _skip_if_ws(text, index)
+    if index >= len(text):
         return index
+    if text[index] == '"':
+        closing = text.find('"', index + 1)
+        return len(text) if closing < 0 else closing + 1
+    while index < len(text) and text[index] not in _IF_TOKEN_BREAKS:
+        if text[index] == "^":
+            index = min(index + 2, len(text))
+            continue
+        index += 1
+    return index
+
+
+def _read_if_word(text: str, index: int) -> tuple[str, int]:
+    """Return the next IF token and the index after it."""
+    start = _skip_if_ws(text, index)
+    end = _read_if_operand(text, start)
+    return text[start:end], end
+
+
+def _index_after_if_condition(text: str, index: int) -> int:
+    """Return the index of the command after one IF condition at ``index``."""
+    token, index = _read_if_word(text, index)
+    while token.lower() in {"/i", "not"}:
+        token, index = _read_if_word(text, index)
+    lowered = token.lower()
+    if lowered in _IF_UNARY_PREDICATES:
+        return _read_if_operand(text, index)
+    if "==" in lowered and lowered != "==":
+        return index
+    operator, after_operator = _read_if_word(text, index)
+    if operator.lower() in _IF_COMPARISON_OPERATORS:
+        return _read_if_operand(text, after_operator)
+    if "==" in operator:
+        return after_operator
+    return index
+
+
+def _if_group_open_at(stripped: str) -> Optional[int]:
+    """Return the '(' that begins the IF command group, if that command is one."""
+    match = _IF_LINE_RE.match(stripped)
+    if match is None:
+        return None
+    cursor = match.end()
+    while cursor < len(stripped):
+        command_at = _skip_if_ws(stripped, _index_after_if_condition(stripped, cursor))
+        if command_at <= cursor or command_at >= len(stripped):
+            return None
+        if stripped[command_at] == "(" and not _is_caret_escaped(stripped, command_at):
+            return command_at
+        if stripped[command_at : command_at + 2].lower() != "if":
+            return None
+        after_if = command_at + 2
+        if after_if < len(stripped) and (
+            stripped[after_if].isalnum() or stripped[after_if] == "_"
+        ):
+            return None
+        cursor = after_if
     return None
 
 
@@ -1610,10 +1817,9 @@ def _regions_inside_paren_blocks(stripped: str, depth_before: int) -> List[str]:
         regions.append(stripped[match.end() :])
     for match in _ELSE_BLOCK_OPEN_RE.finditer(stripped):
         regions.append(stripped[match.end() :])
-    if _IF_LINE_RE.match(stripped):
-        if_open_at = _first_unquoted_open_paren(stripped)
-        if if_open_at is not None:
-            regions.append(stripped[if_open_at + 1 :])
+    if_open_at = _if_group_open_at(stripped)
+    if if_open_at is not None:
+        regions.append(stripped[if_open_at + 1 :])
     return regions
 
 
@@ -1635,6 +1841,13 @@ def _check_text_after_close_paren_in_block(
         if unexpected is not None:
             break
     if unexpected is None:
+        return []
+    if (
+        unexpected == "^"
+        and lines is not None
+        and caret_joins_next_physical_line(lines[line_num - 1])
+    ):
+        logger.debug("Caret after ')' on line %s continues the command", line_num)
         return []
     return [
         LintIssue(

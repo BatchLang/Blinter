@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "eol=# ends at the option quote (E037 negative)",
+  "lines": {},
+  "must_not": [
+    "E037"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

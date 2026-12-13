@@ -22,9 +22,12 @@ from blinter.parsing.context import (
     _split_pipe_stages,
     _split_tokens,
     _split_unquoted,
+    caret_joins_next_physical_line,
 )
 from blinter.parsing.structure import (
+    _apply_one_scope_segment,
     _delayed_expansion_active_at_line,
+    _delayed_stack_before_line,
     _paren_depth_before_line,
     _paren_depth_deltas,
 )
@@ -65,7 +68,7 @@ _SET_P_NAME_RE = re.compile(
 _FOR_F_HEAD_RE = re.compile(r"for\s+/f\b", re.IGNORECASE)
 _FOR_F_IN_WORD_RE = re.compile(r"\bin\b", re.IGNORECASE)
 _FOR_F_SINGLE_QUOTE_BODY_RE = re.compile(r"\s*\(\s*'([^']*)'")
-_FOR_F_USEBACKQ_WORD_RE = re.compile(r"usebackq", re.IGNORECASE)
+_FOR_F_USEBACKQ_WORD_RE = re.compile(r"usebackq?\b", re.IGNORECASE)
 _FOR_F_BACKTICK_IN_RE = re.compile(r"\bin\s*\(\s*`([^`]*)`", re.IGNORECASE)
 _UNARY_IF_RE = re.compile(
     r"\bif\s+(?:/i\s+)?(?:not\s+)?(?:exist|defined|errorlevel|cmdextversion)\b",
@@ -195,8 +198,8 @@ def check_extended_syntax_line(
     issues: List[LintIssue] = []
     if not stripped or _is_comment_line(stripped):
         return issues
-    issues.extend(_check_e044_else_newline(stripped, line_num))
-    issues.extend(_check_e045_switches(stripped, line_num))
+    issues.extend(_check_e044_else_newline(stripped, line_num, lines))
+    issues.extend(_check_e045_switches(stripped, line_num, lines))
     issues.extend(_check_e046_malformed_redir(stripped, line_num))
     issues.extend(_check_e047_for_f_unescaped(stripped, line_num))
     issues.extend(_check_e047_echo_parens(stripped, line_num, lines))
@@ -211,26 +214,79 @@ _FOR_LOOP_VAR_RE = re.compile(
 _CONFUSED_PARAM_RE = re.compile(r"(?<!%)%~n0\b", re.IGNORECASE)
 
 
-def _literal_trailing_bang(value: str) -> bool:
+def _trailing_bang_is_escaped(text: str, *, quoted: bool) -> bool:
+    """Return True when the carets before a final ``!`` keep that mark.
+
+    Inside quotes, an odd caret run keeps it (``set "X=hello^!"``). Outside
+    quotes, a run whose length mod 4 is 2 or 3 keeps it (``set X=hello^^!``).
+    One unquoted caret does not.
+    """
+    if not text.endswith("!"):
+        return False
+    carets = 0
+    index = len(text) - 2
+    while index >= 0 and text[index] == "^":
+        carets += 1
+        index -= 1
+    if carets == 0:
+        return False
+    if quoted:
+        return carets % 2 == 1
+    return carets % 4 in (2, 3)
+
+
+def _set_value_is_quoted(segment: str) -> bool:
+    """Return True when the SET name itself is inside double quotes."""
+    return (
+        re.match(r'set(?:\s+/[a-z])?\s+"', segment.strip(), re.IGNORECASE) is not None
+    )
+
+
+def _next_delimiter_bang(text: str, start: int, *, quoted: bool) -> int:
+    """Return the next ``!`` that opens or closes a delayed variable.
+
+    Inside quotes, an odd caret run makes ``!`` literal (``C^!d!``). That
+    mark does not pair with the bang cmd still strips from the end.
+    """
+    index = start
+    length = len(text)
+    while index < length:
+        if text[index] != "!":
+            index += 1
+            continue
+        carets = 0
+        cursor = index - 1
+        while cursor >= 0 and text[cursor] == "^":
+            carets += 1
+            cursor -= 1
+        if quoted and carets % 2 == 1:
+            index += 1
+            continue
+        return index
+    return -1
+
+
+def _literal_trailing_bang(value: str, *, quoted: bool = False) -> bool:
     """Return True when a SET value ends in a literal delayed-expansion bang.
 
     Delimiters pair from the left. ``hello!NAME!`` closes. ``hello!NAME!world!``
-    leaves the final bang unmatched.
+    leaves the final bang unmatched. A caret run keeps a trailing bang only
+    in the forms cmd.exe actually stores.
     """
     text = value.strip()
     if text.endswith('"'):
         text = text[:-1]
     if not text.endswith("!"):
         return False
-    if len(text) >= 2 and text[-2] == "^":
+    if _trailing_bang_is_escaped(text, quoted=quoted):
+        logger.debug("Trailing bang is escaped (quoted=%s): %s", quoted, text)
         return False
     index = 0
-    length = len(text)
-    while index < length:
-        if text[index] != "!":
-            index += 1
-            continue
-        close = text.find("!", index + 1)
+    while index < len(text):
+        found = _next_delimiter_bang(text, index, quoted=quoted)
+        if found < 0:
+            return False
+        close = _next_delimiter_bang(text, found + 1, quoted=quoted)
         if close < 0:
             return True
         index = close + 1
@@ -240,20 +296,35 @@ def _literal_trailing_bang(value: str) -> bool:
 def _check_e049_trailing_bang(
     line: str, line_num: int, lines: Optional[List[str]]
 ) -> List[LintIssue]:
-    """E049: a SET value ending in ! is stripped while delayed expansion is on."""
-    if lines is None or not _delayed_expansion_active_at_line(lines, line_num):
+    """E049: a SET value ending in ! is stripped while delayed expansion is on.
+
+    The flag is the state before that SET, not the state after the line.
+    ``set X=hello!& endlocal`` still discards the bang. ``set X=hello!&
+    setlocal EnableDelayedExpansion`` does not, because SETLOCAL runs after.
+    """
+    if lines is None:
         return []
+    stack = _delayed_stack_before_line(lines, line_num)
     issues: List[LintIssue] = []
-    for kind, _name, value in _set_commands_on_line(line):
-        if kind != "plain" or not _literal_trailing_bang(value):
-            continue
-        issues.append(
-            _issue(
-                line_num,
-                "E049",
-                "SET value ends with ! and delayed expansion will discard it",
+    for segment in _command_segments(line):
+        parsed = _parse_set_command(segment)
+        delayed_on = bool(stack) and stack[-1]
+        if (
+            parsed is not None
+            and parsed.kind == "plain"
+            and delayed_on
+            and _literal_trailing_bang(
+                parsed.value, quoted=_set_value_is_quoted(segment)
             )
-        )
+        ):
+            issues.append(
+                _issue(
+                    line_num,
+                    "E049",
+                    "SET value ends with ! and delayed expansion will discard it",
+                )
+            )
+        _apply_one_scope_segment(stack, segment, pop_endlocal=True)
     return issues
 
 
@@ -276,7 +347,24 @@ def _check_e043_colon_block(
     ]
 
 
-def _check_e044_else_newline(stripped: str, line_num: int) -> List[LintIssue]:
+def _else_continues_previous_caret(lines: Optional[List[str]], line_num: int) -> bool:
+    """Return True when the previous line's caret joins this ELSE."""
+    if lines is None or line_num < 2:
+        return False
+    previous = lines[line_num - 2]
+    if not caret_joins_next_physical_line(previous):
+        return False
+    logger.debug(
+        "ELSE on line %s continues from the caret on line %s",
+        line_num,
+        line_num - 1,
+    )
+    return True
+
+
+def _check_e044_else_newline(
+    stripped: str, line_num: int, lines: Optional[List[str]] = None
+) -> List[LintIssue]:
     """E044: ELSE as the first token on a new line is not paired with IF."""
     body = _command_body(stripped)
     if not body:
@@ -290,7 +378,7 @@ def _check_e044_else_newline(stripped: str, line_num: int) -> List[LintIssue]:
         r"\)\s*else\b", stripped, re.IGNORECASE
     ):
         return []
-    if first != "else":
+    if first != "else" or _else_continues_previous_caret(lines, line_num):
         return []
     return [
         _issue(
@@ -362,7 +450,155 @@ def _e045_switch_issues(
     return issues
 
 
-def _check_e045_switches(stripped: str, line_num: int) -> List[LintIssue]:
+_SIMPLE_EXPANSION_RE = re.compile(r"^%([A-Za-z_][\w]*)%$|^!([A-Za-z_][\w]*)!$")
+
+
+def _unquoted_stored_set_value(value: str) -> str:
+    """Return the text an unquoted SET stores before a redirect.
+
+    ``set name=1>nul`` and ``set name=1<nul`` store nothing. ``set
+    name=12>nul`` stores ``12``. ``set name=1^>nul`` stores ``1>nul``.
+    """
+    stored: List[str] = []
+    index = 0
+    length = len(value)
+    while index < length:
+        char = value[index]
+        if char == "^" and index + 1 < length:
+            stored.append(value[index + 1])
+            index += 2
+            continue
+        if char in "><":
+            if len(stored) == 1 and stored[0].isdigit():
+                stored.clear()
+            break
+        stored.append(char)
+        index += 1
+    return "".join(stored)
+
+
+def _stored_plain_set_value(raw: str) -> str:
+    """Return the text a plain SET actually stores.
+
+    A quoted assignment keeps the characters inside the quotes. An unquoted
+    assignment stops at a redirect, so ``set name=1>nul`` stores nothing and
+    ``set name=12>nul`` stores ``12``.
+    """
+    text = raw.strip()
+    if text.endswith('"'):
+        return text[:-1].strip()
+    return _unquoted_stored_set_value(text)
+
+
+def _redirection_only(value: str) -> bool:
+    """True when stored text is only redirections, such as ``1>nul``."""
+    text = value.strip()
+    if ">" not in text and "<" not in text:
+        return False
+    return not _strip_redirections(text).strip()
+
+
+def _latest_plain_set_value(
+    lines: List[str], line_num: int, name: str
+) -> Optional[str]:
+    """Return the latest plain SET value of ``name`` before this line.
+
+    A later ``SET /A`` or ``SET /P`` of the same name hides an earlier
+    redirection. No assignment means the expansion is not known.
+    """
+    for earlier in range(line_num - 2, -1, -1):
+        for parsed in reversed(_set_commands_on_line(lines[earlier])):
+            if parsed.name.lower() != name:
+                continue
+            if parsed.kind != "plain":
+                logger.debug(
+                    "E045 %s on line %d is assigned by SET /%s on line %d",
+                    name,
+                    line_num,
+                    parsed.kind,
+                    earlier + 1,
+                )
+                return None
+            return _stored_plain_set_value(parsed.value)
+    return None
+
+
+def _stored_value_is_not_an_argument(
+    value: Optional[str], token: str, line_num: int, *, delayed: bool
+) -> bool:
+    """True when a known SET value adds no argument to CLS, VER, and the rest.
+
+    ``!name!`` expands after redirection is parsed, so a stored ``1>nul`` is
+    literal argument text. ``%name%`` expands first, so that same text is a
+    redirection.
+    """
+    if value is None:
+        return False
+    if value == "":
+        logger.debug("E045 %s on line %d expands to empty", token, line_num)
+        return True
+    if delayed:
+        logger.debug(
+            "E045 %s on line %d expands after redirection is parsed",
+            token,
+            line_num,
+        )
+        return False
+    if not _redirection_only(value):
+        return False
+    logger.debug(
+        "E045 treating %s on line %d as a redirection (%s)",
+        token,
+        line_num,
+        value.strip(),
+    )
+    return True
+
+
+def _known_redirection_expansion(
+    token: str, lines: Optional[List[str]], line_num: int
+) -> bool:
+    """True when ``token`` expands to nothing or to a stored redirection.
+
+    An empty expansion is not an argument: ``set name=1>nul`` never defines
+    ``name``. ``set name=1^>nul`` and ``set "name=1>nul"`` store ``1>nul``.
+    """
+    if lines is None:
+        return False
+    match = _SIMPLE_EXPANSION_RE.match(token)
+    if match is None:
+        return False
+    percent_name = _regex_group(match, 1)
+    delayed_name = _regex_group(match, 2)
+    if delayed_name:
+        stack = _delayed_stack_before_line(lines, line_num)
+        if not stack or not stack[-1]:
+            logger.debug(
+                "E045 !%s! is literal text because delayed expansion is off",
+                delayed_name,
+            )
+            return False
+    name = percent_name or delayed_name
+    if not name:
+        return False
+    return _stored_value_is_not_an_argument(
+        _latest_plain_set_value(lines, line_num, name.lower()),
+        token,
+        line_num,
+        delayed=bool(delayed_name),
+    )
+
+
+def _e045_argument_token(token: str, lines: Optional[List[str]], line_num: int) -> bool:
+    """True when ``token`` is an argument rather than a switch or redirection."""
+    if _SWITCH_TOKEN_RE.match(token) or token == "/?":
+        return False
+    return not _known_redirection_expansion(token, lines, line_num)
+
+
+def _check_e045_switches(
+    stripped: str, line_num: int, lines: Optional[List[str]] = None
+) -> List[LintIssue]:
     """E045: unknown slash-switches or extra args on internals."""
     if _skip_comment_or_echo(stripped):
         return []
@@ -370,12 +606,15 @@ def _check_e045_switches(stripped: str, line_num: int) -> List[LintIssue]:
     body = _command_body(stripped) or stripped
     for raw_segment in _split_amp_commands(body):
         for raw_stage in _split_pipe_stages(raw_segment):
-            _collect_e045_stage_issues(raw_stage, line_num, issues)
+            _collect_e045_stage_issues(raw_stage, line_num, issues, lines)
     return issues
 
 
 def _collect_e045_stage_issues(
-    raw_stage: str, line_num: int, issues: List[LintIssue]
+    raw_stage: str,
+    line_num: int,
+    issues: List[LintIssue],
+    lines: Optional[List[str]] = None,
 ) -> None:
     """Record E045 findings for one pipe stage."""
     segment = _strip_redirections(raw_stage).strip().lstrip("@").lstrip("(").strip()
@@ -391,7 +630,7 @@ def _collect_e045_stage_issues(
     if command not in _NO_ARG_COMMANDS:
         return
     remainder = [
-        tok for tok in tokens[1:] if not _SWITCH_TOKEN_RE.match(tok) and tok != "/?"
+        tok for tok in tokens[1:] if _e045_argument_token(tok, lines, line_num)
     ]
     if not remainder:
         return
@@ -406,7 +645,7 @@ def _collect_e045_stage_issues(
 
 def _check_e046_malformed_redir(stripped: str, line_num: int) -> List[LintIssue]:
     """E046: space between ``>``/``>>``/``<`` and ``&`` splits handle duplication."""
-    if _MALFORMED_REDIR_RE.search(stripped):
+    if _MALFORMED_REDIR_RE.search(_strip_double_quoted_strings(stripped)):
         return [
             _issue(
                 line_num,
@@ -445,9 +684,17 @@ def _for_f_single_quote_commands(text: str) -> List[str]:
         if body is None:
             position = in_word.end()
             continue
+        if _usebackq_option_before(text, head.end(), in_word.start()):
+            position = body.end()
+            continue
         commands.append(body.group(1))
         position = body.end()
     return commands
+
+
+def _usebackq_option_before(text: str, head_end: int, in_start: int) -> bool:
+    """True when ``usebackq`` is an option before ``IN``, not command text."""
+    return _FOR_F_USEBACKQ_WORD_RE.search(text, head_end, in_start) is not None
 
 
 def _for_f_usebackq_commands(text: str) -> List[str]:
@@ -476,8 +723,7 @@ def _for_f_usebackq_commands(text: str) -> List[str]:
 def _check_e047_for_f_unescaped(stripped: str, line_num: int) -> List[LintIssue]:
     """E047: unescaped specials inside FOR /F ``IN ('command')`` / usebackq ticks."""
     snippets: List[str] = []
-    if "usebackq" not in stripped.lower():
-        snippets.extend(_for_f_single_quote_commands(stripped))
+    snippets.extend(_for_f_single_quote_commands(stripped))
     snippets.extend(_for_f_usebackq_commands(stripped))
     for snippet in snippets:
         if _unescaped_specials(snippet):
@@ -492,13 +738,54 @@ def _check_e047_for_f_unescaped(stripped: str, line_num: int) -> List[LintIssue]
 
 
 def _echo_body(stripped: str) -> Optional[str]:
-    """Return ECHO output text, or None when the line is not ECHO."""
-    match = re.match(r"@?echo(?:\s+|(\())", stripped, re.IGNORECASE)
-    if match is None:
+    """Return ECHO output text, or None when the line is not ECHO.
+
+    Text after a command separator is a later command. ``echo hi | find x &&
+    (call :label)`` does not put that ``)`` in the ECHO text.
+    """
+    if not _is_echo_statement(stripped):
         return None
-    if match.group(1):
-        return stripped[match.end() - 1 :]
-    return stripped[match.end() :]
+    prefix_at = stripped.lower().find("echo")
+    separator_at = prefix_at + 4
+    payload_at = separator_at
+    if separator_at < len(stripped) and stripped[separator_at] in " \t.:(/":
+        payload_at = separator_at + 1
+    payload = stripped[payload_at:]
+    segments = _split_command_separators(payload)
+    if not segments:
+        return payload
+    return _cut_echo_at_pipe(segments[0])
+
+
+def _cut_echo_at_pipe(text: str) -> str:
+    """Return ECHO text before an unquoted pipe.
+
+    ``||`` is already removed as a command separator. A single ``|`` runs
+    the rest in another command, so ``echo hi | (echo INNER)`` is not an
+    ECHO parenthesis.
+    """
+    quote = ""
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if quote:
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char == "^":
+            index += 2 if index + 1 < length else 1
+            continue
+        if char == '"':
+            quote = char
+            index += 1
+            continue
+        if char == "|" and not text.startswith("||", index):
+            logger.debug("ECHO payload ends at a pipe: %s", text[:index])
+            return text[:index]
+        index += 1
+    return text
 
 
 def _echo_has_unescaped_paren(body: str) -> bool:
@@ -514,6 +801,56 @@ def _echo_has_unescaped_paren(body: str) -> bool:
     return False
 
 
+def _first_unescaped_close(text: str) -> int:
+    """Return the index of the first unquoted, unescaped ``)``, or -1."""
+    quote = ""
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if quote:
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char == "^":
+            index += 2 if index + 1 < length else 1
+            continue
+        if char == '"':
+            quote = char
+            index += 1
+            continue
+        if char == ")":
+            return index
+        index += 1
+    return -1
+
+
+def _echo_paren_closes_block_early(stripped: str) -> bool:
+    """Return True when a same-line ``(echo text (parens))`` closes too soon.
+
+    ``(echo (hello)`` prints ``(hello`` and the one ``)`` ends the block.
+    A ``)`` after an opening parenthesis in the text, with more left over,
+    is the syntax error cmd.exe reports as ``) was unexpected``.
+    """
+    match = re.search(r"\(\s*@?echo(?=[\s\t.:/(]|$)", stripped, re.IGNORECASE)
+    if match is None:
+        return False
+    payload = stripped[match.end() :]
+    if payload[:1] in " \t.:(/":
+        payload = payload[1:]
+    close = _first_unescaped_close(payload)
+    if close < 0 or "(" not in payload[:close]:
+        return False
+    remainder = payload[close + 1 :].lstrip()
+    if remainder == "" or re.match(r"(?:else|do)\b", remainder, re.IGNORECASE):
+        return False
+    if remainder[:1] in "&|<>":
+        return False
+    logger.debug("Same-line ECHO parenthesis ends the block early: %s", stripped)
+    return True
+
+
 def _check_e047_echo_parens(
     stripped: str, line_num: int, lines: Optional[List[str]]
 ) -> List[LintIssue]:
@@ -522,6 +859,14 @@ def _check_e047_echo_parens(
         return []
     body = _echo_body(stripped)
     if body is None:
+        if _echo_paren_closes_block_early(stripped):
+            return [
+                _issue(
+                    line_num,
+                    "E047",
+                    "Unescaped ) in ECHO inside a block; escape the closing parenthesis as ^)",
+                )
+            ]
         return []
     depth = _paren_depth_before_line(lines, line_num)
     if depth <= 0:
@@ -711,6 +1056,25 @@ def _check_w064_alluserprofile(stripped: str, line_num: int) -> List[LintIssue]:
     ]
 
 
+def _comparison_operand_text(stripped: str) -> str:
+    """Return the IF comparison's left side and its right-hand token.
+
+    ``if %errorlevel% equ 0 del *.tmp`` compares ``0``. The ``*`` belongs
+    to ``DEL``, not to the comparison.
+    """
+    match = _IF_COMPARE_OP_RE.search(stripped)
+    if match is None:
+        return ""
+    left = stripped[: match.start()]
+    rest = stripped[match.end() :].lstrip()
+    if rest.startswith('"'):
+        end = rest.find('"', 1)
+        right = rest if end < 0 else rest[: end + 1]
+    else:
+        right = rest.split(None, 1)[0] if rest else ""
+    return left + right
+
+
 def _check_w065_if_wildcard(stripped: str, line_num: int) -> List[LintIssue]:
     """W065: ``*`` / ``?`` in IF == comparisons are literal, not globs."""
     if not re.match(r"@?if\b", stripped, re.IGNORECASE):
@@ -719,7 +1083,8 @@ def _check_w065_if_wildcard(stripped: str, line_num: int) -> List[LintIssue]:
         return []
     if _IF_COMPARE_OP_RE.search(stripped) is None:
         return []
-    if "*" not in stripped and "?" not in stripped:
+    operands = _comparison_operand_text(stripped)
+    if "*" not in operands and "?" not in operands:
         return []
     return [
         _issue(
@@ -733,10 +1098,11 @@ def _check_w065_if_wildcard(stripped: str, line_num: int) -> List[LintIssue]:
 def _check_w066_redir_not_at_end(stripped: str, line_num: int) -> List[LintIssue]:
     """W066: ``2>&1`` / ``1>&2`` should be the last token of the command."""
     for segment in _split_amp_commands(stripped):
-        match = _STREAM_MERGE_RE.search(segment)
+        visible = _strip_double_quoted_strings(segment)
+        match = _STREAM_MERGE_RE.search(visible)
         if match is None:
             continue
-        after = segment[match.end() :].strip()
+        after = visible[match.end() :].strip().strip('"')
         if after:
             return [
                 _issue(
@@ -755,7 +1121,7 @@ def _regex_group(match: re.Match[str], index: int = 1) -> str:
 
 
 def _set_value_text(rest: str, *, quote_open: bool) -> str:
-    """Return the SET value, stopping at an unquoted ``&`` or ``|``.
+    """Return the SET value, stopping at an unquoted redirect, ``&``, or ``|``.
 
     The opening quote of ``set "NAME=value"`` is already consumed, and its
     closer is not part of the value. A quote after ``=`` is part of the value:
@@ -781,7 +1147,10 @@ def _set_value_text(rest: str, *, quote_open: bool) -> str:
             parts.append(rest[index + 1])
             index += 2
             continue
-        if not quoted and char in "&|":
+        if not quoted and char in "><&|":
+            # ``set name=1>nul`` redirects SET. ``set name=12>nul`` stores 12.
+            if char == ">" and len(parts) == 1 and parts[0].isdigit():
+                parts.clear()
             break
         parts.append(char)
         index += 1
@@ -871,6 +1240,12 @@ def _check_w069_time_leading_space(
     return []
 
 
+_ERRORLEVEL_READ_RE = re.compile(
+    r"(?:if\s+(?:not\s+)?errorlevel\b|%errorlevel%|!errorlevel!)",
+    re.IGNORECASE,
+)
+
+
 def _is_errorlevel_sensitive_cmd(segment: str) -> bool:
     """True for SET (not /A /P), PATH, or PROMPT commands."""
     body = segment.strip().lstrip("@").lstrip("(").strip()
@@ -884,16 +1259,17 @@ def _is_errorlevel_sensitive_cmd(segment: str) -> bool:
 def _check_w070_set_andand(
     stripped: str, line_num: int, file_path: str
 ) -> List[LintIssue]:
-    """W070: SET/PATH/PROMPT chained with && in a .bat file."""
+    """W070: a .bat SET/PATH/PROMPT && chain that then tests ERRORLEVEL."""
     if not file_path.lower().endswith(".bat"):
         return []
-    for left, _right in _split_andand_pairs(stripped):
-        if _is_errorlevel_sensitive_cmd(left):
+    for left, right in _split_andand_pairs(stripped):
+        if _is_errorlevel_sensitive_cmd(left) and _ERRORLEVEL_READ_RE.search(right):
             return [
                 _issue(
                     line_num,
                     "W070",
-                    "In .bat files SET/PATH/PROMPT do not reset ERRORLEVEL, so && is unreliable",
+                    "In a .bat file SET/PATH/PROMPT leave ERRORLEVEL unchanged, "
+                    "so the test after && sees the previous code",
                 )
             ]
     return []

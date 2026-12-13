@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "@for with the DO block parenthesis on the next line is E040",
+  "lines": {
+    "2": [
+      "E040"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E040"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

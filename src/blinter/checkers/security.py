@@ -10,6 +10,7 @@ from blinter.checkers.cmd_extended import check_sec001_same_line
 from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import (
+    _command_segments,
     _is_command_in_safe_context,
     _is_comment_line,
     _is_safe_ctx_for_privilege,
@@ -170,20 +171,37 @@ def _check_sec002_unquoted_set(stripped: str, line_num: int) -> Optional[LintIss
     )
 
 
-def _check_sec003_dangerous_commands(
-    line: str, stripped: str, line_num: int
-) -> Optional[LintIssue]:
-    """SEC003: Dangerous command without confirmation."""
-    if _is_command_in_safe_context(line):
-        return None
+def _sec003_match(text: str, line_num: int) -> Optional[LintIssue]:
+    """Return SEC003 when ``text`` is a dangerous command."""
     for pattern, rule_code in DANGEROUS_COMMAND_PATTERNS:
-        if re.search(pattern, stripped, re.IGNORECASE):
+        if re.search(pattern, text, re.IGNORECASE):
             return LintIssue(
                 line_number=line_num,
                 rule=RULES[rule_code],
                 context="Destructive command should have user confirmation",
             )
     return None
+
+
+def _check_sec003_dangerous_commands(
+    line: str, stripped: str, line_num: int
+) -> Optional[LintIssue]:
+    """SEC003: Dangerous command without confirmation.
+
+    ECHO, SET, and ``IF DEFINED`` make their own text safe. A later command
+    on the same line, after ``&``, still runs.
+    """
+    segments = _command_segments(line)
+    if segments:
+        for segment in segments:
+            issue = _sec003_match(segment, line_num)
+            if issue is not None:
+                logger.debug("SEC003 on a later command segment: %s", segment)
+                return issue
+        return None
+    if _is_command_in_safe_context(line):
+        return None
+    return _sec003_match(stripped, line_num)
 
 
 def _check_sec003_where_substitution(

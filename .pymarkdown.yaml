@@ -46,6 +46,9 @@ system:
     - ".venv/**"
     - "venv/**"
     - "vendor/**"
+    # Case directories are batch fixtures, not Markdown. Listing every
+    # sibling in one `git check-ignore` exceeds the Windows command-line limit.
+    - "spec/corpus/**"
     - "htmlcov/**"
     - "dist/**"
     - "build/**"

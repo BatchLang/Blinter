@@ -248,6 +248,9 @@ def test_directory_targets_are_not_file_lists() -> None:
     for name in ("black", "isort", "autopep8 (trailing whitespace)"):
         command = _step(name).command
         assert command[-3:] == _CHECK_DIRS
+    autopep8 = _step("autopep8 (trailing whitespace)").command
+    assert "--diff" in autopep8
+    assert "--exit-code" in autopep8
 
     bandit = _step("bandit")
     assert "src" in bandit.command

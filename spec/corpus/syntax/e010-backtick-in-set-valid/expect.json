@@ -3,6 +3,7 @@
   "description": "A backtick in a classic FOR set does not hide DO (E010 negative)",
   "lines": {},
   "must_not": [
+    "E001",
     "E010"
   ],
   "rules": [],

@@ -54,6 +54,99 @@ def refuses_open(path: Path | str) -> bool:
     return is_unc_path(path) or is_device_path(path)
 
 
+_MAX_SYMLINK_HOPS = 40
+
+
+def _lexical_path(path: Path) -> Path:
+    """Return an absolute path with ``.`` and ``..`` collapsed and links intact."""
+    return Path(os.path.normcase(os.path.normpath(os.path.abspath(os.fspath(path)))))
+
+
+def _lexically_inside(path: Path, root: Path) -> bool:
+    """Return True when ``path`` is ``root`` or a lexical child of it."""
+    try:
+        _lexical_path(path).relative_to(_lexical_path(root))
+    except ValueError:
+        return False
+    return True
+
+
+def _symlink_target(path: Path) -> Optional[Path]:
+    """Return a symlink's joined target, or None when ``path`` is not a link.
+
+    ``readlink`` does not open the target. A link that cannot be read raises
+    ``OSError``. A path that cannot be classified is treated as not a link so
+    a parent directory we cannot stat does not reject the scan.
+    """
+    try:
+        is_link = path.is_symlink()
+    except OSError as link_error:
+        logger.debug("Could not stat %s: %s", path, link_error)
+        return None
+    if is_link is not True:
+        return None
+    target = path.readlink()
+    if target.is_absolute():
+        return target
+    return path.parent / target
+
+
+def _chain_from(start: Path, root: Optional[Path]) -> bool:
+    """Return True when the link chain at ``start`` must not be opened."""
+    current = start
+    seen: set[str] = set()
+    for _hop in range(_MAX_SYMLINK_HOPS):
+        try:
+            target = _symlink_target(current)
+        except OSError as link_error:
+            logger.debug("Could not read symlink %s: %s", current, link_error)
+            return True
+        if target is None:
+            return False
+        if refuses_open(target):
+            logger.debug("Symlink target must not be opened: %s -> %s", current, target)
+            return True
+        if root is not None and not _lexically_inside(target, root):
+            logger.debug("Symlink target leaves scan root: %s -> %s", current, target)
+            return True
+        key = os.path.normcase(os.path.normpath(os.fspath(target)))
+        if key in seen:
+            logger.debug("Symlink loop at %s", current)
+            return True
+        seen.add(key)
+        current = Path(key)
+    logger.debug("Symlink chain exceeded %s hops at %s", _MAX_SYMLINK_HOPS, start)
+    return True
+
+
+def symlink_chain_blocks(path: Path, root: Path | str | None = None) -> bool:
+    """Return True when ``path`` must not be resolved or tested for existence.
+
+    A symlink is inspected with ``readlink`` before ``resolve`` or ``exists``.
+    A UNC or device target is refused. When ``root`` is set, a target that is
+    lexically outside that directory is refused as well. The walk stops at
+    ``root`` so an ancestor junction above the scan root is left alone.
+    """
+    root_path = Path(root) if isinstance(root, str) else root
+    if refuses_open(path):
+        return True
+    current = path
+    for _step in range(64):
+        if _chain_from(current, root_path):
+            return True
+        if root_path is not None and (
+            _lexical_path(current) == _lexical_path(root_path)
+            or not _lexically_inside(current, root_path)
+        ):
+            return False
+        parent = current.parent
+        if parent == current:
+            return False
+        current = parent
+    logger.debug("Parent walk exceeded 64 steps at %s", path)
+    return True
+
+
 def _is_reparse_directory(path: Path) -> bool:
     """Return True for a symlink, junction, or other directory reparse point."""
     try:
@@ -83,13 +176,34 @@ def _resolved_is_under_root(resolved: Path, root_resolved: Path) -> bool:
         return False
 
 
+def _symlink_target_inside(path: Path, root_resolved: Path) -> bool:
+    """Return True when a symlink's target stays inside ``root_resolved``."""
+    link_target = path.readlink()
+    resolved_target = (
+        link_target if link_target.is_absolute() else path.parent / link_target
+    )
+    if refuses_open(resolved_target) or symlink_chain_blocks(
+        resolved_target, root_resolved
+    ):
+        logger.debug("Not resolving symlink target %s", resolved_target)
+        return False
+    try:
+        resolved_target = resolved_target.resolve()
+    except OSError:
+        return False
+    return _resolved_is_under_root(resolved_target, root_resolved)
+
+
 def is_path_under_root(path: Path, root: Path) -> bool:
     """Return True when path resolves inside root without symlink escape."""
     try:
         if refuses_open(path) or refuses_open(root):
             raise ValueError("path was not opened")
-        root_resolved = root.resolve()
         candidate = path if path.is_absolute() else Path.cwd() / path
+        if symlink_chain_blocks(root) or symlink_chain_blocks(candidate, root):
+            logger.debug("Not resolving symlink chain for %s", candidate)
+            return False
+        root_resolved = root.resolve()
         resolved = candidate.resolve()
 
         if not _resolved_is_under_root(resolved, root_resolved):
@@ -105,19 +219,10 @@ def is_path_under_root(path: Path, root: Path) -> bool:
         current = root_resolved
         for part in relative.parts:
             next_path = current / part
-            if next_path.is_symlink():
-                link_target = next_path.readlink()
-                resolved_target = (
-                    link_target
-                    if link_target.is_absolute()
-                    else (next_path.parent / link_target)
-                )
-                try:
-                    resolved_target = resolved_target.resolve()
-                except OSError:
-                    return False
-                if not _resolved_is_under_root(resolved_target, root_resolved):
-                    return False
+            if next_path.is_symlink() and not _symlink_target_inside(
+                next_path, root_resolved
+            ):
+                return False
             current = next_path
 
         return True

@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "An unquoted set name=1>nul stores nothing, so CLS has no argument",
+  "lines": {},
+  "must_not": [
+    "E045"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -29,7 +29,6 @@ _FOR_BODY_VAR_RE = re.compile(r"%%([a-zA-Z])")
 _SKIP_VARIABLE_RE = re.compile(r"(?:%[^%]+%|![^!]+!)")
 _INNER_FOR_F_RE = re.compile(r"\bfor\s+/f\b", re.IGNORECASE)
 _SET_A_COMMAND_RE = re.compile(r"^\s*set\s+/a\s+(.*)$", re.IGNORECASE)
-_SET_A_QUOTE_SPECIALS = frozenset("^&|<>")
 
 
 def _is_valid_for_f_skip_value(skip_value: str) -> bool:
@@ -103,7 +102,9 @@ def _check_for_f_suboptions(line: str, line_number: int) -> List[LintIssue]:
     tokens_match = re.search(r"tokens=([^\s\"']+)", options, re.IGNORECASE)
     if tokens_match:
         tokens_value = tokens_match.group(1)
-        if re.search(r"[a-zA-Z]", tokens_value, re.IGNORECASE):
+        # Percent and delayed expansion run before FOR reads tokens=.
+        literal_tokens = _SKIP_VARIABLE_RE.sub("", tokens_value)
+        if re.search(r"[a-zA-Z]", literal_tokens, re.IGNORECASE):
             issues.append(
                 LintIssue(
                     line_number,
@@ -417,6 +418,43 @@ def _for_f_file_set_operand(line: str) -> str:
     return operand
 
 
+def _for_f_set_has_backtick(line: str) -> bool:
+    """Return True when a backtick sits inside the FOR /F ``IN (...)`` set.
+
+    A backtick in the ``DO`` command is text. ``for /f %%a in (`dir`)`` is
+    the form that needs ``usebackq``.
+    """
+    match = re.search(r"\bin\s*\(", line, re.IGNORECASE)
+    if match is None:
+        return False
+    index = match.end()
+    depth = 1
+    quote = ""
+    length = len(line)
+    while index < length and depth > 0:
+        char = line[index]
+        if quote:
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char == "^":
+            index += 2 if index + 1 < length else 1
+            continue
+        if char == '"':
+            quote = char
+            index += 1
+            continue
+        if char == "`":
+            return True
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+        index += 1
+    return False
+
+
 def _check_advanced_for_rules(
     line: str, line_number: int, *, lines: list[str] | None = None
 ) -> List[LintIssue]:
@@ -432,7 +470,8 @@ def _check_advanced_for_rules(
     issues.extend(_check_for_f_token_overflow(line, line_number, lines=lines))
 
     # E037: FOR /F eol= accepts only one character (FOR /?)
-    if "/f" in stripped and re.search(r"eol=(\S)\S", line, re.IGNORECASE):
+    # The closing quote of "eol=#" is not a second eol character.
+    if "/f" in stripped and re.search(r'eol=\S[^\s"]', line, re.IGNORECASE):
         issues.append(
             LintIssue(
                 line_number,
@@ -443,23 +482,14 @@ def _check_advanced_for_rules(
 
     # W034: FOR /F missing usebackq option
     if "/f" in stripped:
-        if "useback" not in stripped:
-            if "`" in line:
-                issues.append(
-                    LintIssue(
-                        line_number,
-                        RULES["W034"],
-                        context="FOR /F with command execution needs usebackq",
-                    )
+        if "useback" not in stripped and _for_f_set_has_backtick(line):
+            issues.append(
+                LintIssue(
+                    line_number,
+                    RULES["W034"],
+                    context="FOR /F with command execution needs usebackq",
                 )
-            elif re.search(r'in\s*\(\s*"[^"]*\s+[^"]*"\s*\)', line, re.IGNORECASE):
-                issues.append(
-                    LintIssue(
-                        line_number,
-                        RULES["W034"],
-                        context="FOR /F with spaces in filename needs usebackq",
-                    )
-                )
+            )
 
     # W035: FOR /F tokenizing without proper delimiters
     # Skip if tokens=* is used (means take entire line, no tokenization needed)
@@ -774,18 +804,36 @@ def _check_string_operation_syntax(stripped: str, line_number: int) -> List[Lint
 
 
 def _unquoted_set_a_has_special(expression: str) -> bool:
-    """Return True when ``^&|<>`` appear outside double quotes.
+    """Return True when cmd.exe will not hand ``^&|<>`` to SET /A.
 
-    Parentheses are SET /A grouping. A double quote that does not wrap the
-    character leaves it exposed to cmd.exe's escape and separator parsing.
+    ``^^`` is XOR. ``^&``, ``^|``, ``^<`` and ``^>`` are those operators.
+    ``set /a bitAnd=3^&6`` stores 2. A caret before any other character is
+    discarded (``5^2`` becomes 52), and a bare operator splits the command.
+    Parentheses are grouping.
     """
     in_quotes = False
-    for char in expression:
+    index = 0
+    length = len(expression)
+    while index < length:
+        char = expression[index]
         if char == '"':
             in_quotes = not in_quotes
+            index += 1
             continue
-        if not in_quotes and char in _SET_A_QUOTE_SPECIALS:
+        if in_quotes:
+            index += 1
+            continue
+        if char == "^":
+            nxt = expression[index + 1] if index + 1 < length else ""
+            if nxt == "^" or nxt in "&|<>":
+                index += 2
+                continue
+            logger.debug("SET /A caret does not escape %r", nxt)
             return True
+        if char in "&|<>":
+            logger.debug("SET /A has a bare operator %r", char)
+            return True
+        index += 1
     return False
 
 

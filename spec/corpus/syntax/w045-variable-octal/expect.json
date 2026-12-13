@@ -1,0 +1,11 @@
+{
+  "config": {},
+  "description": "SET /A of a variable holding 08 drops the 8 (W045)",
+  "lines": {
+    "3": ["W045"]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": ["W045"],
+  "tags": ["syntax"]
+}

@@ -1,0 +1,11 @@
+{
+  "config": {},
+  "description": "SET /A 08 is an invalid octal literal (W045)",
+  "lines": {
+    "2": ["W045"]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": ["W045"],
+  "tags": ["syntax"]
+}

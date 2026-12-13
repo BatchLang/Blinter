@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "Parentheses in an IF command are arguments, not a broken block (E042 negative)",
+  "lines": {},
+  "must_not": ["E042"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

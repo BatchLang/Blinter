@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "A LINT:IGNORE on a skipped embedded line does not suppress the next batch line",
+  "lines": {
+    "5": [
+      "SEC008"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "SEC008"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

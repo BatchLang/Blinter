@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "Inserting a space for an empty CSV field is not W048, and the quoted string is not W034",
+  "lines": {},
+  "must_not": ["W048", "W034"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

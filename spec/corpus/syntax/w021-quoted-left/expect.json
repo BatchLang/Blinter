@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A quoted left side still leaves an unquoted %VAR% on the right (W021)",
+  "lines": {
+    "3": [
+      "W021"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "W021"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

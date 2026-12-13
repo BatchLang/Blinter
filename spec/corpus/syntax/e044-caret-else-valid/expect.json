@@ -1,0 +1,14 @@
+{
+  "config": {},
+  "description": "A caret after ) joins else on the next line (E042 and E044 negative)",
+  "lines": {},
+  "must_not": [
+    "E042",
+    "E044"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

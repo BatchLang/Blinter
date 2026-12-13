@@ -21,6 +21,7 @@ _LABEL_FIXTURES: dict[tuple[str, str], str] = {
     ("install_blinter.cmd", "write_hash_verify_script"): "Test-BlinterArchiveHash.ps1",
     ("install_blinter.cmd", "write_expand_script"): "Expand-BlinterArchive.ps1",
     ("install_blinter.cmd", "write_update_path_script"): "Update-BlinterUserPath.ps1",
+    ("install_blinter.cmd", "write_stop_blinter_script"): "Stop-InstalledBlinter.ps1",
     ("uninstall_blinter.cmd", "write_stop_blinter_script"): "Stop-InstalledBlinter.ps1",
     ("uninstall_blinter.cmd", "write_remove_path_script"): "Remove-BlinterUserPath.ps1",
     ("install_blinter.cmd", "write_crlf_script"): "Write-CrlfScriptCopy.ps1",

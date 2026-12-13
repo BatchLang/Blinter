@@ -402,6 +402,16 @@ Describe 'Remove-BlinterUserPath.ps1' {
         $result.UserPath | Should -Be 'C:\Alpha;C:\Test\Blinter\bin2;C:\Beta'
     }
 
+    It 'keeps empty User PATH segments when it removes the bin directory' {
+        $result = Invoke-InstallerPsPathFixture `
+            -FixturePath (Join-Path $script:InstallerPsRoot 'Remove-BlinterUserPath.ps1') `
+            -BinPath 'C:\Test\Blinter\bin' `
+            -InitialUserPath ';C:\Alpha;C:\Test\Blinter\bin;C:\Beta;' `
+            -TempScriptPath (Join-Path $TestDrive 'remove-path-empty-segments.ps1')
+        $result.ExitCode | Should -Be 0
+        $result.UserPath | Should -Be ';C:\Alpha;C:\Beta;'
+    }
+
     It 'exits 0 when User PATH is empty' {
         $result = Invoke-InstallerPsPathFixture `
             -FixturePath (Join-Path $script:InstallerPsRoot 'Remove-BlinterUserPath.ps1') `

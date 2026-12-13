@@ -6,6 +6,7 @@ from typing import (
     Optional,
 )
 
+from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import _is_comment_line, _is_setlocal_command
 from blinter.patterns import DEPRECATED_COMMANDS, REMOVED_COMMANDS
@@ -37,8 +38,20 @@ def _check_for_f_options(stripped: str, line_number: int) -> Optional[LintIssue]
 
 def _check_if_comparison_quotes(stripped: str, line_number: int) -> Optional[LintIssue]:
     """Check IF comparisons without quotes (W021)."""
-    if_pattern = r'if\s+(?:not\s+)?%\w+%\s*==\s*[^"\']\w+'
-    if re.search(if_pattern, stripped, re.IGNORECASE):
+    unquoted_left = (
+        r"if\s+(?:/i\s+)?(?:not\s+)?\.?%\w+%"
+        + r"\s*(?:==|(?:equ|neq|lss|leq|gtr|geq)\b)"
+    )
+    unquoted_right = (
+        r"if\s+(?:/i\s+)?(?:not\s+)?"
+        + r'"[^"]*"'
+        + r"\s*(?:==|(?:equ|neq|lss|leq|gtr|geq)\b)\s*"
+        + r"\.?%\w+%"
+    )
+    if re.search(unquoted_left, stripped, re.IGNORECASE) or re.search(
+        unquoted_right, stripped, re.IGNORECASE
+    ):
+        logger.debug("W021 unquoted IF comparison on line %s", line_number)
         return LintIssue(
             line_number=line_number,
             rule=RULES["W021"],

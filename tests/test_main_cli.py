@@ -11,19 +11,21 @@ import subprocess
 import sys
 import tempfile
 from types import TracebackType
-from typing import TYPE_CHECKING, List, Optional, Protocol, TextIO
+from typing import TYPE_CHECKING, List, Optional, Protocol, TextIO, Tuple
 from unittest.mock import patch
 
 import pytest
 
 from blinter.baseline import load_baseline
 from blinter.cli.args import _parse_cli_arguments, _parse_regular_arguments
+from blinter.cli.called_scripts import (
+    _process_called_scripts,
+    _process_single_called_script,
+)
 from blinter.cli.main import (
     _apply_cli_config_overrides,
     _configure_cli_logging,
     _configure_stdio_utf8,
-    _process_called_scripts,
-    _process_single_called_script,
     _target_scan_root,
     main as cli_main,
 )
@@ -1908,7 +1910,7 @@ class TestFollowCallsProcessing:  # pylint: disable=too-few-public-methods
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Called scripts are skipped once MAX_FOLLOW_CALL_FILES is reached."""
-        monkeypatch.setattr("blinter.cli.main.MAX_FOLLOW_CALL_FILES", 1)
+        monkeypatch.setattr("blinter.cli.called_scripts.MAX_FOLLOW_CALL_FILES", 1)
 
         helper = tmp_path / "helper.bat"
         helper.write_text("@ECHO OFF\nEXIT /b 0\n", encoding="utf-8")
@@ -1953,7 +1955,7 @@ class TestFollowCallsProcessing:  # pylint: disable=too-few-public-methods
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Nested follow-calls stop when MAX_FOLLOW_CALL_DEPTH is exceeded."""
-        monkeypatch.setattr("blinter.cli.main.MAX_FOLLOW_CALL_DEPTH", 0)
+        monkeypatch.setattr("blinter.cli.called_scripts.MAX_FOLLOW_CALL_DEPTH", 0)
 
         root_script = tmp_path / "root.bat"
         child_script = tmp_path / "child.bat"
@@ -2010,7 +2012,7 @@ class TestFollowCallsProcessing:  # pylint: disable=too-few-public-methods
         config = BlinterConfig(follow_calls=True, scan_root=str(tmp_path))
 
         with patch(
-            "blinter.cli.main.lint_batch_file",
+            "blinter.cli.called_scripts.lint_batch_file",
             side_effect=PermissionError("Access denied"),
         ):
             processed, errors = _process_single_called_script(
@@ -2019,12 +2021,13 @@ class TestFollowCallsProcessing:  # pylint: disable=too-few-public-methods
 
         assert (processed, errors) == (0, 0)
         assert helper.resolve() not in state.processed_files
+        assert state.skipped_files
 
     def test_process_called_scripts_stops_at_file_limit(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Follow-calls stops enqueueing callees once MAX_FOLLOW_CALL_FILES is reached."""
-        monkeypatch.setattr("blinter.cli.main.MAX_FOLLOW_CALL_FILES", 1)
+        monkeypatch.setattr("blinter.cli.called_scripts.MAX_FOLLOW_CALL_FILES", 1)
 
         helper_a = tmp_path / "a.bat"
         helper_b = tmp_path / "b.bat"
@@ -2067,7 +2070,7 @@ class TestFollowCallsProcessing:  # pylint: disable=too-few-public-methods
         config = BlinterConfig(follow_calls=True, scan_root=str(tmp_path))
 
         with patch(
-            "blinter.cli.main.lint_batch_file",
+            "blinter.cli.called_scripts.lint_batch_file",
             side_effect=RuntimeError("simulated internal failure"),
         ):
             processed, errors = _process_single_called_script(
@@ -2076,6 +2079,7 @@ class TestFollowCallsProcessing:  # pylint: disable=too-few-public-methods
 
         assert (processed, errors) == (0, 0)
         assert helper.resolve() not in state.processed_files
+        assert state.skipped_files
 
     def test_process_single_called_script_passes_shared_cache(
         self, tmp_path: Path
@@ -2093,7 +2097,9 @@ class TestFollowCallsProcessing:  # pylint: disable=too-few-public-methods
         )
         config = BlinterConfig(follow_calls=True, scan_root=str(tmp_path))
 
-        with patch("blinter.cli.main.lint_batch_file", return_value=[]) as mock_lint:
+        with patch(
+            "blinter.cli.called_scripts.lint_batch_file", return_value=[]
+        ) as mock_lint:
             _process_single_called_script(
                 helper,
                 config,
@@ -2137,11 +2143,19 @@ class TestFollowCallsProcessing:  # pylint: disable=too-few-public-methods
             batch_file: Path,
             scan_root: Optional[str] = None,
             lines: Optional[List[str]] = None,
+            skipped_files: Optional[List[Tuple[str, str]]] = None,
         ) -> List[Path]:
             extract_calls.append(batch_file.name)
-            return _extract_called_scripts(batch_file, scan_root=scan_root, lines=lines)
+            return _extract_called_scripts(
+                batch_file,
+                scan_root=scan_root,
+                lines=lines,
+                skipped_files=skipped_files,
+            )
 
-        with patch("blinter.cli.main._extract_called_scripts", _counting_extract):
+        with patch(
+            "blinter.cli.called_scripts._extract_called_scripts", _counting_extract
+        ):
             processed, _errors = _process_called_scripts(script_a, config, state)
 
         assert processed == 2
@@ -2188,11 +2202,19 @@ class TestFollowCallsProcessing:  # pylint: disable=too-few-public-methods
             batch_file: Path,
             scan_root: Optional[str] = None,
             lines: Optional[List[str]] = None,
+            skipped_files: Optional[List[Tuple[str, str]]] = None,
         ) -> List[Path]:
             extract_calls.append(batch_file.name)
-            return _extract_called_scripts(batch_file, scan_root=scan_root, lines=lines)
+            return _extract_called_scripts(
+                batch_file,
+                scan_root=scan_root,
+                lines=lines,
+                skipped_files=skipped_files,
+            )
 
-        with patch("blinter.cli.main._extract_called_scripts", _counting_extract):
+        with patch(
+            "blinter.cli.called_scripts._extract_called_scripts", _counting_extract
+        ):
             processed, _errors = _process_called_scripts(script_a, config, state)
 
         assert processed == 3

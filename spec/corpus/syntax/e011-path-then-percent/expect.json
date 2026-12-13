@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A path after %VAR% does not hide a later unclosed percent (E011)",
+  "lines": {
+    "2": [
+      "E011"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E011"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

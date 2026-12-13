@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "in( is a syntax error; FOR IN needs a space before (",
+  "lines": {
+    "2": [
+      "E010"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E010"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

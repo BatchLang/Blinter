@@ -24,6 +24,8 @@ Stale baseline entries exit 1 but are not part of the SARIF output. Read them fr
 ## GitHub Actions
 
 ```yaml
+- name: Install Blinter
+  run: pip install Blinter
 - name: Lint Batch Files
   run: |
     python -c "

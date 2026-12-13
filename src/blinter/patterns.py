@@ -5,7 +5,7 @@ vendor/batch-spec/data/commands.yaml and spec/data/commands-linter.yaml. Embedde
 in scripts/spec/patterns_static_fragment.py.
 
 THIS FILE IS PARTIALLY GENERATED — run:
-  py scripts/spec/generate_commands.py
+  uv run python scripts/spec/generate_commands.py
 """
 
 import re

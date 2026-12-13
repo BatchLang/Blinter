@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "set name=1^>nul stores a redirection (E045 negative)",
+  "lines": {},
+  "must_not": [
+    "E045"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

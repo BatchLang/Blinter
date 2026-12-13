@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "else( is a syntax error; ELSE needs a space before (",
+  "lines": {
+    "2": [
+      "E003"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

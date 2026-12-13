@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A single = is still E003 when a later command is IF EXIST",
+  "lines": {
+    "2": [
+      "E003"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

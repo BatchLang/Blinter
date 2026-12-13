@@ -158,9 +158,13 @@ def _run_pylint(cwd: Path) -> int:
 
 
 def _autopep8_args(*, fix: bool) -> list[str]:
+    """Build the trailing-whitespace check. ``--diff`` alone exits 0."""
     args = _python_m("autopep8", "--select=W291,W293", "-r", *_CHECK_DIRS)
-    mode_flag = "--in-place" if fix else "--diff"
-    args.insert(3, mode_flag)
+    if fix:
+        args.insert(3, "--in-place")
+        return args
+    args.insert(3, "--diff")
+    args.insert(4, "--exit-code")
     return args
 
 
@@ -605,8 +609,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--windows-only",
         action="store_true",
         help=(
-            "Run only Windows checks: cmd.exe oracle, PSScriptAnalyzer, Pester, "
-            "and blinter install/uninstall lint"
+            "Run only Windows checks: cmd.exe oracle, PowerShell module "
+            "prerequisites, PSScriptAnalyzer, Pester, and blinter "
+            "install/uninstall lint"
         ),
     )
     return parser.parse_args(argv)

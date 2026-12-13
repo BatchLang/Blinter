@@ -334,7 +334,7 @@ def test_fresh_install_creates_layout_marker_and_profile(sandbox: Sandbox) -> No
     assert sandbox.exe.is_file()
     assert os.access(sandbox.exe, os.X_OK)
     assert (sandbox.exe.stat().st_mode & 0o777) == 0o755
-    assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\n"
+    assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\nx64\n"
     profile = sandbox.home / ".profile"
     assert _block_count(profile) == 1
     assert not (sandbox.home / ".bashrc").exists()
@@ -428,6 +428,36 @@ def test_install_twice_is_a_no_op_that_downloads_nothing(sandbox: Sandbox) -> No
     assert all(not url.endswith(".tar.gz") for url in sandbox.requests())
 
 
+def test_marker_without_a_build_is_reinstalled(sandbox: Sandbox) -> None:
+    """A one-line marker from an older installer is not treated as current."""
+    assert sandbox.install("x64").returncode == 0
+    sandbox.marker.write_text(f"{TAG}\n", encoding="utf-8")
+    sandbox.curl_log.unlink()
+    result = sandbox.install("x64")
+    assert result.returncode == 0, result.output
+    assert "has no build" in result.output
+    assert any(url.endswith(".tar.gz") for url in sandbox.requests())
+    assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\nx64\n"
+
+
+def test_reinstall_switches_the_recorded_build(tmp_path: Path) -> None:
+    """The same release tag for another architecture is installed again."""
+    sb = make_sandbox(tmp_path)
+    sb.host = dict(MAC_ARM)
+    sb.publish(TAG, "macOS", "x64")
+    sb.publish(TAG, "macOS", "arm64")
+    first = sb.install("x64")
+    assert first.returncode == 0, first.output
+    assert sb.marker.read_text(encoding="utf-8") == f"{TAG}\nx64\n"
+    sb.curl_log.unlink()
+    second = sb.install("arm64")
+    assert second.returncode == 0, second.output
+    assert "already installed and up to date" not in second.output
+    assert "Reinstalling the arm64 build" in second.output
+    assert f"Blinter-{TAG}-macOS-arm64.tar.gz" in "\n".join(sb.requests())
+    assert sb.marker.read_text(encoding="utf-8") == f"{TAG}\narm64\n"
+
+
 def test_install_upgrades_an_older_release(sandbox: Sandbox) -> None:
     """A newer latest release replaces the binary and the marker."""
     assert sandbox.install("x64").returncode == 0
@@ -437,7 +467,7 @@ def test_install_upgrades_an_older_release(sandbox: Sandbox) -> None:
     assert result.returncode == 0, result.output
     assert f'Upgrading from "{TAG}" to {NEWER_TAG}' in result.output
     assert "Creating backup of existing installation" in result.output
-    assert sandbox.marker.read_text(encoding="utf-8") == f"{NEWER_TAG}\n"
+    assert sandbox.marker.read_text(encoding="utf-8") == f"{NEWER_TAG}\nx64\n"
     version = subprocess.run(
         [str(sandbox.exe), "--version"], capture_output=True, text=True, check=True
     )
@@ -452,7 +482,7 @@ def test_install_upgrades_a_binary_without_a_marker(sandbox: Sandbox) -> None:
     result = sandbox.install("x64")
     assert result.returncode == 0, result.output
     assert "Existing installation found without release marker" in result.output
-    assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\n"
+    assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\nx64\n"
 
 
 def test_install_reinstalls_when_the_binary_is_missing(sandbox: Sandbox) -> None:
@@ -489,7 +519,7 @@ def test_failed_upgrade_restores_the_previous_install(sandbox: Sandbox) -> None:
     assert result.returncode == 1
     assert "blinter failed to execute" in result.output
     assert "Previous installation restored" in result.output
-    assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\n"
+    assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\nx64\n"
     version = subprocess.run(
         [str(sandbox.exe), "--version"], capture_output=True, text=True, check=True
     )
@@ -504,7 +534,7 @@ def test_failed_download_keeps_the_previous_install(sandbox: Sandbox) -> None:
     result = sandbox.install("x64")
     assert result.returncode == 1
     assert "SHA256 digest mismatch" in result.output
-    assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\n"
+    assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\nx64\n"
     assert sandbox.exe.is_file()
 
 

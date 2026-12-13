@@ -116,9 +116,16 @@ def _append_line_checks(  # pylint: disable=too-many-arguments,too-many-position
     if run_errors:
         issues.extend(_check_syntax_errors(line, line_number, labels, lines=lines))
         stripped_lower = line.strip().lower()
-        if stripped_lower.startswith("if"):
+        command_lower = stripped_lower
+        if (
+            command_lower.startswith("@")
+            and len(command_lower) > 1
+            and not command_lower[1].isspace()
+        ):
+            command_lower = command_lower[1:]
+        if command_lower.startswith("if"):
             issues.extend(_check_if_block_paren_next_line(lines, line_number))
-        if stripped_lower.startswith("for"):
+        if command_lower.startswith("for"):
             issues.extend(_check_for_do_paren_next_line(lines, line_number))
         issues.extend(_check_advanced_escaping_rules(line, line_number))
 

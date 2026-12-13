@@ -368,6 +368,15 @@ def test_repeated_atom_scales_linearly(tmp_path: Path, atom: str) -> None:
 
 _PAREN_OPEN_KEYWORDS = frozenset({"do", "in", "else", "if"})
 _DO_ELSE_BOUNDARY = re.compile(r"\b(?:do|else)\b", re.IGNORECASE)
+# A finished redirection, then idle: ``2>&1 ``, ``> file ``, ``>"file"``.
+# An unfinished target (``2> ``, ``>file``) does not match.
+_REDIR_ONLY_PREFIX = re.compile(
+    r"^(?:"
+    r"\d?>>?&\s*\d"
+    r'|\d?[<>]{1,2}\s*"[^"]*"'
+    r"|\d?[<>]{1,2}\s*\S+\s+"
+    r")+\s*$"
+)
 
 
 def _paren_opens_block_definition(command: str) -> bool:
@@ -381,6 +390,8 @@ def _paren_opens_block_definition(command: str) -> bool:
     first = "" if not body else body.split(None, 1)[0].lower()
     if first == "echo":
         return False
+    if _REDIR_ONLY_PREFIX.fullmatch(command):
+        return True
     if not command.strip():
         return True
     match: Optional[re.Match[str]] = None
@@ -452,7 +463,8 @@ def test_block_paren_delta_known_lines() -> None:
         "  (": 1,
         "@": 0,
         "cmd && (": 1,
-        "2>&1 (": 0,
+        "2>&1 (": 1,
+        ") > out": 0,
         '"("': 0,
         "echo ^(": 0,
         "do echo else (": 1,

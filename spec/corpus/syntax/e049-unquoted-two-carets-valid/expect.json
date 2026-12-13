@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "Two unquoted carets keep a trailing bang (E049 negative)",
+  "lines": {},
+  "must_not": ["E049"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

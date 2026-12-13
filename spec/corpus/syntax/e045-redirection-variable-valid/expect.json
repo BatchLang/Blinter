@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A variable assigned to a redirection is not a PAUSE/CLS/VER argument (E045 negative)",
+  "lines": {},
+  "must_not": [
+    "E045"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

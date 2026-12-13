@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "The letters usebackq inside a FOR /F command do not disable E047",
+  "lines": {"2": ["E047"]},
+  "must_not": [],
+  "oracle": "run",
+  "rules": ["E047"],
+  "tags": ["syntax"]
+}

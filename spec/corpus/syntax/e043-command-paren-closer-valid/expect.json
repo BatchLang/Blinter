@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "A command followed by ) closes the block, so a later :: comment is not inside it",
+  "lines": {},
+  "must_not": ["E042", "E043"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

@@ -8,11 +8,12 @@ from typing import (
     List,
     Optional,
     Set,
+    Tuple,
 )
 
 from blinter.constants import MAX_FOLLOW_CALL_DEPTH, MAX_FOLLOW_CALL_FILES
 from blinter.engine.lines_cache import get_cached_lines
-from blinter.io.discovery import is_path_under_root, refuses_open
+from blinter.io.discovery import is_path_under_root, refuses_open, symlink_chain_blocks
 from blinter.io.encoding import _validate_and_read_file
 from blinter.logging_config import logger
 from blinter.parsing.context import _is_blank_or_comment
@@ -23,6 +24,8 @@ _CALL_SCRIPT_PATTERN = re.compile(
     r'\bcall\s+(?:"([^"]+\.(?:bat|cmd))"|(\S+\.(?:bat|cmd)))',
     re.IGNORECASE,
 )
+_DP0_RE = re.compile(re.escape("%~dp0"), re.IGNORECASE)
+_D0_RE = re.compile(re.escape("%~d0"), re.IGNORECASE)
 
 
 @dataclass
@@ -52,6 +55,9 @@ def _read_batch_lines(
     """Read batch file lines using encoding detection."""
     if lines is not None:
         return lines
+    if symlink_chain_blocks(path):
+        logger.debug("Not reading path that must not be opened: %s", path)
+        return None
     try:
         file_lines, _encoding, _ending, _overlong = _validate_and_read_file(str(path))
         return file_lines
@@ -67,6 +73,7 @@ def _extract_called_scripts(
     batch_file: Path,
     scan_root: Optional[str] = None,
     lines: Optional[List[str]] = None,
+    skipped_files: Optional[List[Tuple[str, str]]] = None,
 ) -> List[Path]:
     """
     Extract paths to scripts called by CALL statements in a batch file.
@@ -102,6 +109,11 @@ def _extract_called_scripts(
         if script_path is None:
             continue
 
+        if symlink_chain_blocks(script_path, scan_root):
+            logger.debug(
+                "Skipping called script that must not be opened: %s", script_path
+            )
+            continue
         try:
             if not (script_path.exists() and script_path.is_file()):
                 continue
@@ -113,7 +125,11 @@ def _extract_called_scripts(
             seen_scripts.add(resolved_script)
             called_scripts.append(script_path)
         except (ValueError, OSError) as path_error:
-            logger.debug("Skipping invalid called script path: %s", path_error)
+            logger.warning(
+                "Could not stat called script %s: %s", script_path, path_error
+            )
+            if skipped_files is not None:
+                skipped_files.append((str(script_path), str(path_error)))
             continue
 
     return called_scripts
@@ -147,11 +163,17 @@ def _resolve_script_path(
         logger.debug("Skipping path that must not be opened: %s", script_path_str)
         return None
     script_path_str = script_path_str.replace("\\", "/")
-    if "%~dp0" in script_path_str:
-        script_path_str = script_path_str.replace("%~dp0", "")
+    if _DP0_RE.search(script_path_str):
+        # %~dp0 already ends with a separator, so %~dp0\helper is helper
+        # in this directory. A leftover leading slash is the drive root.
+        rewritten = _DP0_RE.sub("", script_path_str).lstrip("/")
+        logger.debug("Expanded %%~dp0 in CALL target %s", script_path_str)
+        script_path_str = rewritten
         resolved = batch_dir / script_path_str
-    elif "%~d0" in script_path_str:
-        script_path_str = script_path_str.replace("%~d0", str(batch_dir.drive))
+    elif _D0_RE.search(script_path_str):
+        rewritten = _D0_RE.sub(str(batch_dir.drive), script_path_str)
+        logger.debug("Expanded %%~d0 in CALL target %s", script_path_str)
+        script_path_str = rewritten
         resolved = Path(script_path_str)
     else:
         script_path = Path(script_path_str)
@@ -190,6 +212,9 @@ def _try_add_dependency(
         deps: Set to add the dependency to
         scan_root: Optional root directory; paths outside it are skipped
     """
+    if symlink_chain_blocks(script_path, scan_root):
+        logger.debug("Skipping dependency that must not be opened: %s", script_path)
+        return
     try:
         if not (script_path.exists() and script_path.is_file()):
             return
@@ -201,7 +226,9 @@ def _try_add_dependency(
             return
         deps.add(resolved_script)
     except (ValueError, OSError) as dependency_error:
-        logger.debug("Skipping dependency %s: %s", script_path, dependency_error)
+        logger.warning(
+            "Could not stat called script %s: %s", script_path, dependency_error
+        )
 
 
 def _extract_direct_dependencies(
@@ -438,7 +465,7 @@ def _collect_script_vars_deep(
     ctx: _TransitiveVarContext,
 ) -> Set[str]:
     """Collect SET variables from script_path and reachable callees."""
-    if refuses_open(script_path):
+    if symlink_chain_blocks(script_path, ctx.scan_root):
         logger.debug("Skipping path that must not be opened: %s", script_path)
         return set()
     if not (script_path.exists() and script_path.is_file()):
@@ -514,10 +541,13 @@ def _collect_vars_from_script(
     Returns:
         Set of variable names defined in the script and its reachable callees
     """
+    if symlink_chain_blocks(script_path, scan_root):
+        logger.debug("Skipping path that must not be opened: %s", script_path)
+        return set()
     try:
         resolved_script = script_path.resolve()
     except (ValueError, OSError) as resolve_error:
-        logger.debug(
+        logger.warning(
             "Could not resolve called script path %s: %s",
             script_path,
             resolve_error,

@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "A group after a pipe on an ECHO line is not an unescaped ECHO parenthesis (E047 negative)",
+  "lines": {},
+  "must_not": ["E047"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

@@ -297,7 +297,7 @@ Line 5: Missing '@ECHO OFF' at top of file (S001)
   ```
 
 ### Variable Errors
-- **Undefined variables**: Error on references to variables that were never set
+- **Undefined variables**: Warning on references to variables that were never set
   ```batch
   # Bad
   ECHO %UNDEFINED_VAR%
@@ -757,7 +757,7 @@ Line 5: Missing '@ECHO OFF' at top of file (S001)
 *Code style and formatting issues*
 
 ### Code Style
-- **Echo statements**: Error on `ECHO OFF` without `@` prefix (should be `@ECHO OFF`)
+- **Echo statements**: Style issue on `ECHO OFF` without `@` prefix (should be `@ECHO OFF`)
   ```batch
   # Bad
   ECHO OFF
@@ -1261,7 +1261,7 @@ Blinter enforces resource limits to keep analysis predictable on large directori
 | `max_scan_files` (`blinter.ini`) | 1000 | Maximum `.bat`/`.cmd` files discovered in one directory scan |
 | `MAX_FOLLOW_CALL_FILES` | 100 | Maximum scripts traversed when `--follow-calls` is enabled |
 | `MAX_FOLLOW_CALL_DEPTH` | 20 | Maximum CALL depth when following dependencies |
-| `max_line_length` (`blinter.ini`) | 100 | Line length threshold for rule S011 |
+| `max_line_length` (`blinter.ini`) | 100 | Line length threshold for S011 (line ends in `^`) and S020 |
 
 When a directory scan exceeds `max_scan_files`, discovery raises an error. Narrow the path, disable recursive scanning, or increase `max_scan_files` in `blinter.ini`. A non-positive `max_scan_files`, or a `blinter.ini` that exists but cannot be read, is an error.
 
@@ -1278,7 +1278,7 @@ Scripts may suppress findings with documentation comments:
 
 The directive and its rule codes match case-insensitively in ASCII only. A look-alike letter such as `ı` (U+0131) or `ſ` (U+017F) does not form a directive or a rule code. A directive that names codes, none of which are ASCII rule codes, suppresses nothing.
 
-A token that looks like a rule code but is not one (for example `E09`) suppresses nothing and is logged as a warning. `^^&` is a command separator, so a directive after it still applies. A single caret before `&` keeps the ampersand escaped.
+A token that looks like a rule code but is not one (for example `E09`) is skipped and logged as a warning. Later codes on that directive still apply. `^^&` is a command separator, so a directive after it still applies. A single caret before `&` keeps the ampersand escaped.
 
 ### Baseline file
 
@@ -1295,7 +1295,7 @@ Entries for files that were not scanned are left unchanged.
 
 - `recursive` — search subdirectories (default: `true`)
 - `show_summary` — print summary statistics (default: `false`)
-- `max_line_length` — S011 threshold (default: `100`)
+- `max_line_length` — S011 and S020 threshold (default: `100`). S011 is a long line that ends in `^`; S020 is any other long line
 - `max_scan_files` — directory scan cap (default: `1000`)
 - `follow_calls` — analyze CALL targets (default: `false`)
 - `min_severity` — minimum severity to report (`ERROR`, `SECURITY`, `WARNING`, `PERFORMANCE`, `STYLE`)

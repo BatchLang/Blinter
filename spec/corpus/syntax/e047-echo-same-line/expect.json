@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A same-line ECHO (parens) closes the block at the first ) (E047)",
+  "lines": {
+    "2": [
+      "E047"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E047"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

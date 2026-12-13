@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A quoted 2> &1 is echo text, not a stream merge (E046 negative)",
+  "lines": {},
+  "must_not": [
+    "E046"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

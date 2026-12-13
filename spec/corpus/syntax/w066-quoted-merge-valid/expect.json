@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A quoted 2>&1 is a SET value, not a redirect (W066 negative)",
+  "lines": {},
+  "must_not": [
+    "W066"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

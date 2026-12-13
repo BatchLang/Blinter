@@ -6,7 +6,7 @@
 .DESCRIPTION
     Used by Windows CI. Runs scripts/install_blinter.cmd and
     scripts/uninstall_blinter.cmd, then repeats with Unix line endings and the
-    README "(call script || cd .)" invocation. GitHub-hosted Windows runners
+    README call invocation. GitHub-hosted Windows runners
     are elevated, and both scripts refuse an administrator token. RunLevel
     Limited scheduled tasks stay elevated there, so an elevated caller starts
     the scripts with runas /trustlevel:0x20000 (basic user, same account).
@@ -179,8 +179,9 @@ function Invoke-BlinterBatch {
     if ($Mode -eq "readme") {
         $body = @"
 @echo off
-($call || cd .) > "$logPath" 2>&1
-exit /b %ERRORLEVEL%
+$call > "$logPath" 2>&1
+set ERR=%ERRORLEVEL%
+exit /b %ERR%
 "@
     } elseif ($Mode -eq "direct") {
         $body = @"

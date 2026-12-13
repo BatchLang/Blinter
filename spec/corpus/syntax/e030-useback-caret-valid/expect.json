@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "useback is the usebackq synonym, so one caret in the command is valid",
+  "lines": {},
+  "must_not": [
+    "E030"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

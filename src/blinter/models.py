@@ -225,3 +225,4 @@ class ProcessingState:
     # Scripts whose CALL lists have already been walked. Distinct from
     # processed_files, which only records that a script was linted.
     expanded_files: Set[Path] = field(default_factory=set)
+    skipped_files: List[Tuple[str, str]] = field(default_factory=list)

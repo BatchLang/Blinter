@@ -32,7 +32,7 @@ from blinter.engine.dependencies import (
     _resolve_script_path,
     _try_add_dependency,
 )
-from blinter.io.discovery import is_path_under_root
+from blinter.io.discovery import is_path_under_root, symlink_chain_blocks
 
 # One behavior suite: follow-calls variable context across CLI and engine paths.
 # pylint: disable=too-many-lines
@@ -755,6 +755,22 @@ class TestSymlinkSandbox:  # pylint: disable=too-few-public-methods
 
             assert is_path_under_root(real_file, scan_root) is True
             assert is_path_under_root(escape_link, scan_root) is False
+            assert symlink_chain_blocks(escape_link, scan_root) is True
+            assert symlink_chain_blocks(real_file, scan_root) is False
+
+    def test_unc_symlink_is_not_opened(self) -> None:
+        """A symlink whose target string is UNC is refused before resolve."""
+        with tempfile.TemporaryDirectory() as outer:
+            scan_root = Path(outer) / "project"
+            scan_root.mkdir()
+            link = scan_root / "remote.bat"
+            try:
+                os.symlink(r"\\server\share\secret.bat", link)
+            except OSError:
+                pytest.skip("symlink creation not supported on this platform")
+
+            assert symlink_chain_blocks(link, scan_root) is True
+            assert is_path_under_root(link, scan_root) is False
 
     def test_extract_called_scripts_skips_symlink_outside_scan_root(self) -> None:
         """CALL targets reached via symlinks outside scan_root are ignored."""
@@ -1132,6 +1148,18 @@ class TestDependenciesInternals:
         resolved = _resolve_script_path("%~dp0helper.bat", tmp_path)
         assert resolved == tmp_path / "helper.bat"
 
+    def test_resolve_script_path_dp0_ignores_case(self, tmp_path: Path) -> None:
+        """%~DP0 is the same directory modifier as %~dp0."""
+        resolved = _resolve_script_path("%~DP0helper.bat", tmp_path)
+        assert resolved == tmp_path / "helper.bat"
+
+    def test_resolve_script_path_dp0_backslash_stays_in_batch_dir(
+        self, tmp_path: Path
+    ) -> None:
+        """%~dp0\\helper stays beside the caller, not on the drive root."""
+        resolved = _resolve_script_path("%~dp0\\helper.bat", tmp_path)
+        assert resolved == tmp_path / "helper.bat"
+
     def test_resolve_script_path_outside_scan_root_returns_none(self) -> None:
         """Absolute paths outside scan_root are rejected."""
         with tempfile.TemporaryDirectory() as outer:
@@ -1255,6 +1283,14 @@ class TestDependenciesInternals:
         """%~d0 expands to the drive letter of the batch file directory."""
         resolved = _resolve_script_path(
             "%~d0\\subdir\\helper.bat", tmp_path / "scripts"
+        )
+        expected_drive = (tmp_path / "scripts").drive
+        assert resolved == Path(f"{expected_drive}/subdir/helper.bat")
+
+    def test_resolve_script_path_d0_ignores_case(self, tmp_path: Path) -> None:
+        """%~D0 is the same drive modifier as %~d0."""
+        resolved = _resolve_script_path(
+            "%~D0\\subdir\\helper.bat", tmp_path / "scripts"
         )
         expected_drive = (tmp_path / "scripts").drive
         assert resolved == Path(f"{expected_drive}/subdir/helper.bat")

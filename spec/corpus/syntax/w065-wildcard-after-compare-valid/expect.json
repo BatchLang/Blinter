@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A * after the comparison is not an IF wildcard (W065 negative)",
+  "lines": {},
+  "must_not": [
+    "W065"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

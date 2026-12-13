@@ -1,0 +1,11 @@
+{
+  "config": {},
+  "description": "A caret-escaped REM is not a suppression directive (SEC008)",
+  "lines": {
+    "4": ["SEC008"]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": ["SEC008"],
+  "tags": ["syntax"]
+}

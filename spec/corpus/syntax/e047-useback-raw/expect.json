@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "useback still requires a caret before & in the command (E047)",
+  "lines": {
+    "2": [
+      "E047"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E047"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A caret-escaped bang does not close the final bang (E049)",
+  "lines": {
+    "3": [
+      "E049"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E049"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

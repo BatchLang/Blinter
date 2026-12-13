@@ -103,7 +103,9 @@ def _assert_sdist_members(archive: Path) -> None:
         leaked = [
             name
             for name in names
-            if name.startswith(_SDIST_OMITTED_PREFIXES) or name == "tests/pytest.log"
+            if name.startswith(_SDIST_OMITTED_PREFIXES)
+            or name == "tests/pytest.log"
+            or name.endswith(("/log.txt", "/temp.txt"))
         ]
         assert leaked == []
         archived = tar.extractfile(

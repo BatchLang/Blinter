@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "Parenthesized IF operands such as (a)==(a) are a comparison (E003 negative)",
+  "lines": {},
+  "must_not": [
+    "E003"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

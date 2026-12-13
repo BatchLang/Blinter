@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate rule catalog sections in docs/Batch-File-Linter-Requirements.md."""
+"""Regenerate rule catalog sections in the requirements documents."""
 
 from __future__ import annotations
 
@@ -21,9 +21,12 @@ from scripts.spec._paths import (  # noqa: E402  # pylint: disable=wrong-import-
 )
 
 _README_MD = REPO_ROOT / "README.md"
+_DOCS7_REQUIREMENTS = REPO_ROOT / "docs7" / "batch-file-linter-requirements.mdx"
 
 _START = "<!-- GENERATED:rule-catalog:start -->"
 _END = "<!-- GENERATED:rule-catalog:end -->"
+_MDX_START = "{/* GENERATED:rule-catalog:start */}"
+_MDX_END = "{/* GENERATED:rule-catalog:end */}"
 
 
 def _prefix_heading(prefix: str) -> str:
@@ -48,8 +51,12 @@ def _rule_sort_key(rule: dict[str, object]) -> tuple[int, str]:
     return (order.get(prefix, 99), code)
 
 
-def _build_catalog(rules: list[dict[str, object]]) -> str:
-    sections: list[str] = [_START, ""]
+def _build_catalog(
+    rules: list[dict[str, object]],
+    start: str = _START,
+    end: str = _END,
+) -> str:
+    sections: list[str] = [start, ""]
     current_prefix: str | None = None
     for rule in sorted(rules, key=_rule_sort_key):
         code = str(rule["code"])
@@ -68,8 +75,24 @@ def _build_catalog(rules: list[dict[str, object]]) -> str:
             note = " (Style severity despite SEC-prefix)"
         sections.append(f"- **{code}**: {name}{note}")
     sections.append("")
-    sections.append(_END)
+    sections.append(end)
     return "\n".join(sections)
+
+
+def _splice_catalog(
+    original: str, start: str, end: str, catalog: str, path: Path
+) -> str:
+    """Replace one generated catalog. Missing markers are a hard error."""
+    if start not in original or end not in original:
+        print(f"{path} is missing rule-catalog markers", file=sys.stderr)
+        raise SystemExit(1)
+    return re.sub(
+        rf"{re.escape(start)}.*?{re.escape(end)}",
+        catalog,
+        original,
+        count=1,
+        flags=re.DOTALL,
+    )
 
 
 def _apply_rule_count_prose(text: str, rule_count: int) -> str:
@@ -97,34 +120,44 @@ def _apply_rule_count_prose(text: str, rule_count: int) -> str:
     return updated
 
 
-def generate_docs_text() -> str:
-    """Return requirements doc text with a regenerated rule catalog."""
+def _rules() -> list[dict[str, object]]:
     data = yaml.safe_load(RULES_YAML.read_text(encoding="utf-8"))
     rules = data["rules"]
+    if not isinstance(rules, list):
+        print(f"{RULES_YAML} has no rules list", file=sys.stderr)
+        raise SystemExit(1)
+    typed: list[dict[str, object]] = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            print(f"{RULES_YAML} has a non-object rule", file=sys.stderr)
+            raise SystemExit(1)
+        typed.append(rule)
+    return typed
+
+
+def generate_docs_text() -> str:
+    """Return requirements doc text with a regenerated rule catalog."""
+    rules = _rules()
     catalog = _build_catalog(rules)
     original = REQUIREMENTS_MD.read_text(encoding="utf-8")
-    if _START in original and _END in original:
-        updated = re.sub(
-            rf"{re.escape(_START)}.*?{re.escape(_END)}",
-            catalog,
-            original,
-            count=1,
-            flags=re.DOTALL,
-        )
-    else:
-        marker = "## Rule Categories Summary"
-        if marker in original:
-            parts = original.split(marker, 1)
-            updated = parts[0] + marker + "\n\n" + catalog + "\n\n" + parts[1].lstrip()
-        else:
-            updated = original + "\n\n" + catalog + "\n"
+    updated = _splice_catalog(original, _START, _END, catalog, REQUIREMENTS_MD)
+    return _apply_rule_count_prose(updated, len(rules))
+
+
+def generate_docs7_text() -> str:
+    """Return the Docs7 requirements page with a regenerated rule catalog."""
+    rules = _rules()
+    catalog = _build_catalog(rules, _MDX_START, _MDX_END)
+    original = _DOCS7_REQUIREMENTS.read_text(encoding="utf-8")
+    updated = _splice_catalog(
+        original, _MDX_START, _MDX_END, catalog, _DOCS7_REQUIREMENTS
+    )
     return _apply_rule_count_prose(updated, len(rules))
 
 
 def generate_readme_text() -> str:
     """Update README rule-count prose to match rules.yaml."""
-    data = yaml.safe_load(RULES_YAML.read_text(encoding="utf-8"))
-    rule_count = len(data["rules"])
+    rule_count = len(_rules())
     original = _README_MD.read_text(encoding="utf-8")
     return _apply_rule_count_prose(original, rule_count)
 
@@ -137,23 +170,23 @@ def main() -> None:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     generated_docs = generate_docs_text()
+    generated_docs7 = generate_docs7_text()
     generated_readme = generate_readme_text()
+    targets = (
+        (REQUIREMENTS_MD, generated_docs, "Requirements.md catalog is up to date"),
+        (_DOCS7_REQUIREMENTS, generated_docs7, "Docs7 catalog is up to date"),
+        (_README_MD, generated_readme, "README.md rule count is up to date"),
+    )
     if args.check:
-        existing_docs = REQUIREMENTS_MD.read_text(encoding="utf-8")
-        if existing_docs != generated_docs:
-            print(f"{REQUIREMENTS_MD} is out of date", file=sys.stderr)
-            raise SystemExit(1)
-        existing_readme = _README_MD.read_text(encoding="utf-8")
-        if existing_readme != generated_readme:
-            print(f"{_README_MD} is out of date", file=sys.stderr)
-            raise SystemExit(1)
-        print("Requirements.md catalog is up to date")
-        print("README.md rule count is up to date")
+        for path, generated, ok_message in targets:
+            if path.read_text(encoding="utf-8") != generated:
+                print(f"{path} is out of date", file=sys.stderr)
+                raise SystemExit(1)
+            print(ok_message)
         return
-    REQUIREMENTS_MD.write_text(generated_docs, encoding="utf-8", newline="\n")
-    _README_MD.write_text(generated_readme, encoding="utf-8", newline="\n")
-    print(f"Updated {REQUIREMENTS_MD}")
-    print(f"Updated {_README_MD}")
+    for path, generated, _ok_message in targets:
+        path.write_text(generated, encoding="utf-8", newline="\n")
+        print(f"Updated {path}")
 
 
 if __name__ == "__main__":

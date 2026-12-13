@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "@if with the block parenthesis on the next line is E039",
+  "lines": {
+    "2": [
+      "E039"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E039"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

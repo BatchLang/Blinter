@@ -1,0 +1,20 @@
+{
+  "config": {},
+  "description": "08 later in a SET /A expression is still an octal literal (W045)",
+  "lines": {
+    "2": [
+      "W045"
+    ],
+    "3": [
+      "W045"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "W045"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

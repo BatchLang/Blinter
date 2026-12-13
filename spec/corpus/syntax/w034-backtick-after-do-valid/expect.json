@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A backtick in the DO command is not a FOR /F command (W034 negative)",
+  "lines": {},
+  "must_not": [
+    "W034"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

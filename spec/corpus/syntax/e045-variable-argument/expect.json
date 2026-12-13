@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A variable that expands to text is still an extra CLS argument (E045)",
+  "lines": {
+    "3": [
+      "E045"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E045"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

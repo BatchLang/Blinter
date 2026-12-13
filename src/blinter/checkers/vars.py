@@ -102,10 +102,6 @@ def _check_undefined_variables(
     var_usage_pattern = re.compile(
         r"%([A-Z][A-Z0-9_]*)%|!([A-Z][A-Z0-9_]*)!", re.IGNORECASE
     )
-    string_op_pattern = re.compile(
-        r"%[A-Z0-9_]+:[^%]*%|![A-Z0-9_]+:[^!]*!",
-        re.IGNORECASE,
-    )
     macro_temp_pattern = re.compile(r"^[A-Z]\d+$")
 
     for i, line in enumerate(lines, start=1):
@@ -113,10 +109,6 @@ def _check_undefined_variables(
             continue
         # cmd.exe expands %VAR% on a comment line, but not !VAR!
         is_comment = _is_comment_line(line)
-
-        # Skip lines with string operations like %DATE:/=-% or !VAR:"=!
-        if string_op_pattern.search(line):
-            continue
 
         # CALL SET with %% indirection defines variables dynamically
         if re.search(r"\bcall\s+set\s", line, re.IGNORECASE) and "%%" in line:

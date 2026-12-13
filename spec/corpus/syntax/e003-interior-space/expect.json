@@ -1,0 +1,23 @@
+{
+  "config": {},
+  "description": "A space immediately inside IF wrapping parentheses is E003",
+  "lines": {
+    "2": [
+      "E003"
+    ],
+    "3": [
+      "E003"
+    ],
+    "4": [
+      "E003"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

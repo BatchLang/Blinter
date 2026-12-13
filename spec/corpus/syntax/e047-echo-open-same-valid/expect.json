@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "echo (hello) prints the opening parenthesis; the one ) closes the block",
+  "lines": {},
+  "must_not": [
+    "E047"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

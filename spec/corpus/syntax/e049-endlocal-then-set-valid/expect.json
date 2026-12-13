@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "ENDLOCAL before SET on the same line turns delayed expansion off first (E049 negative)",
+  "lines": {},
+  "must_not": [
+    "E049"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

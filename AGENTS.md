@@ -72,7 +72,7 @@ a guard case whose directory is named for a different rule. One cmd.exe oracle c
 | `src/blinter/rules/registry.py` | `spec/data/rules.yaml` | `uv run python scripts/spec/generate_rules.py` |
 | `src/blinter/rules/expansion_data.py` | `vendor/batch-spec/data/expansion.yaml` | `uv run python scripts/spec/generate_expansion.py` |
 | `src/blinter/patterns.py` (partly) | batch-spec `commands.yaml` + `spec/data/commands-linter.yaml` | `uv run python scripts/spec/generate_commands.py` |
-| Rule catalog block in `docs/Batch-File-Linter-Requirements.md` (between `GENERATED:rule-catalog` markers) | `spec/data/rules.yaml` | `uv run python scripts/spec/generate_docs.py` |
+| Rule catalog blocks in `docs/Batch-File-Linter-Requirements.md` and `docs7/batch-file-linter-requirements.mdx` (between `GENERATED:rule-catalog` markers), plus the rule-count sentences in those files and `README.md` | `spec/data/rules.yaml` | `uv run python scripts/spec/generate_docs.py` |
 
 Each generator supports `--check`, which `verify.py` uses to detect drift. `src/blinter/_build_version.py` is a gitignored build artifact. Do not edit `vendor/batch-spec`; language-level changes belong in `BatchLang/batch-spec`.
 

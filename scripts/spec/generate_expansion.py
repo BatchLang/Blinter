@@ -23,7 +23,7 @@ _HEADER = '''\
 """Batch expansion constants generated from vendor/batch-spec/data/expansion.yaml.
 
 THIS FILE IS GENERATED — edit vendor/batch-spec/data/expansion.yaml and run:
-  py scripts/spec/generate_expansion.py
+  uv run python scripts/spec/generate_expansion.py
 """
 
 from __future__ import annotations

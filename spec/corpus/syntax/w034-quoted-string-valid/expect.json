@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "A quoted FOR /F string is text, not a filename that needs usebackq (W034 negative)",
+  "lines": {},
+  "must_not": ["W034"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

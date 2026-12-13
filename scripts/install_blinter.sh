@@ -77,14 +77,27 @@ restore_previous_install() {
     if [[ ${NEEDS_BACKUP} -eq 1 && -n ${BACKUP_DIR} ]]; then
         log ""
         log "Attempting to restore previous installation..."
+        local restored=0
+        local failed=0
         if [[ -f ${BACKUP_DIR}/blinter ]]; then
-            cp -p "${BACKUP_DIR}/blinter" "${EXE}" || warn "Failed to restore blinter from backup."
+            if cp -p "${BACKUP_DIR}/blinter" "${EXE}"; then
+                restored=1
+            else
+                warn "Failed to restore blinter from backup."
+                failed=1
+            fi
         fi
         if [[ -f ${BACKUP_DIR}/installed_release.txt ]]; then
-            cp -p "${BACKUP_DIR}/installed_release.txt" "${MARKER}" ||
+            if cp -p "${BACKUP_DIR}/installed_release.txt" "${MARKER}"; then
+                restored=1
+            else
                 warn "Failed to restore installed_release.txt from backup."
+                failed=1
+            fi
         fi
-        log "Previous installation restored."
+        if [[ ${failed} -eq 0 && ${restored} -eq 1 ]]; then
+            log "Previous installation restored."
+        fi
         return 0
     fi
     log "Removing the incomplete installation..."
@@ -291,6 +304,7 @@ fetch_expected_digest() {
 # Work out whether this is a fresh install, an upgrade, a reinstall, or a no-op.
 inspect_current_install() {
     local installed_release=""
+    local installed_arch=""
     local binary_present=0
     if [[ -f ${EXE} ]]; then
         binary_present=1
@@ -302,16 +316,33 @@ inspect_current_install() {
         fi
     fi
     if [[ -f ${MARKER} ]]; then
-        IFS= read -r installed_release <"${MARKER}" || true
+        {
+            IFS= read -r installed_release || true
+            IFS= read -r installed_arch || true
+        } <"${MARKER}"
         if [[ ! ${installed_release} =~ ${TAG_PATTERN} ]]; then
             installed_release=""
+        fi
+        if [[ ${installed_arch} != "x64" && ${installed_arch} != "arm64" ]]; then
+            installed_arch=""
         fi
     fi
 
     if [[ -n ${installed_release} && ${installed_release} == "${TAG}" ]]; then
-        if [[ ${binary_present} -eq 1 && -n ${CURRENT_VERSION} ]]; then
+        if [[ ${binary_present} -eq 1 && -n ${CURRENT_VERSION} && ${installed_arch} == "${REQUESTED_ARCH}" ]]; then
             log "Blinter ${TAG} is already installed and up to date."
+            update_shell_profiles
             exit 0
+        fi
+        if [[ ${binary_present} -eq 1 && -n ${CURRENT_VERSION} ]]; then
+            if [[ -n ${installed_arch} ]]; then
+                log "Recorded build is ${installed_arch}. Reinstalling the ${REQUESTED_ARCH} build of ${TAG}..."
+            else
+                log "The release marker has no build. Reinstalling the ${REQUESTED_ARCH} build of ${TAG}..."
+            fi
+            log ""
+            NEEDS_BACKUP=1
+            return 0
         fi
         log "Blinter ${TAG} is recorded as installed, but blinter is missing or did not run."
         log ""
@@ -430,7 +461,7 @@ install_binary() {
 }
 
 write_release_marker() {
-    if ! printf '%s\n' "${TAG}" >"${MARKER}"; then
+    if ! printf '%s\n%s\n' "${TAG}" "${REQUESTED_ARCH}" >"${MARKER}"; then
         warn "Failed to write release marker at ${MARKER}"
     fi
 }

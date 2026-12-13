@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "A replacement inside IF is not a single-equals comparison (E003 negative)",
+  "lines": {},
+  "must_not": ["E003"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

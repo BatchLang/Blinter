@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "tokens=%var% is expanded before FOR reads it (E038 negative)",
+  "lines": {},
+  "must_not": ["E038"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

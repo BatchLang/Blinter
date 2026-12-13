@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "SET /A comma assignments define every name (E006 negative)",
+  "lines": {},
+  "must_not": ["E006"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

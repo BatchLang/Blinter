@@ -1591,6 +1591,11 @@ class TestForFSuboptionsE038:
         issues = _check_for_f_suboptions(line, 1)
         assert not issues
 
+    def test_tokens_variable_not_e038(self) -> None:
+        line = 'for /f "tokens=%_tok% delims=\\" %%a in ("a\\b\\c") do echo %%a'
+        issues = _check_for_f_suboptions(line, 1)
+        assert not issues
+
 
 class TestForFTokenOverflowW063:
     """W063 must not treat a parenthesis inside ordinary DO text as a block."""
@@ -4434,6 +4439,12 @@ SET VAR=value
             -1,
         ]
         assert _paren_depth_deltas(["rem (note)", "echo x"]) == [0, 0]
+        # A command and then ) closes the block opened on the previous line.
+        assert _paren_depth_deltas(["if 1==1 (", "set /a n+=1)", "echo after"]) == [
+            1,
+            -1,
+            0,
+        ]
 
 
 class TestE011VariableExpansionPatterns:
@@ -4657,8 +4668,9 @@ class TestEmbeddedScriptDetection:  # pylint: disable=too-few-public-methods
         skip_lines = _detect_embedded_script_blocks(lines)
         assert skip_lines == {7, 8, 9, 10, 11, 12}
         assert not _check_nested_paren_mismatch(lines, skip_lines)
+        # A line that is only ) is not a syntax error, with or without the skip.
         bare = _check_nested_paren_mismatch(lines)
-        assert any(issue.rule.code == "E001" for issue in bare)
+        assert not any(issue.rule.code == "E001" for issue in bare)
 
     def test_hyphenated_batch_filename_is_not_powershell(self) -> None:
         """Filenames like set-permissions.bat are batch, not cmdlets (issue #38)."""
@@ -5192,6 +5204,31 @@ class TestSuppressionCommentParsing:
             )
         assert 2 not in suppressions
         assert any("E09" in record.message for record in caplog.records)
+
+    def test_quoted_ampersand_is_not_a_directive(self) -> None:
+        """An & inside quotes is data, so the remark does not suppress."""
+        lines = ['set "PASSWORD=hunter2 & REM LINT:IGNORE-LINE SEC008"\n']
+        assert not _parse_suppression_comments(lines)
+
+    def test_caret_joined_rem_is_not_a_directive(self) -> None:
+        """A caret escapes the R, so the next physical line is not REM."""
+        lines = [
+            "echo hi^\n",
+            "REM LINT:IGNORE SEC008\n",
+            "set PASSWORD=hunter2\n",
+        ]
+        assert 3 not in _parse_suppression_comments(lines)
+
+    def test_second_directive_on_the_same_line(self) -> None:
+        """Each & REM directive is its own suppression."""
+        lines = [
+            "set PASSWORD=hunter2 & REM LINT:IGNORE E009"
+            " & REM LINT:IGNORE-LINE SEC008\n",
+            "echo x\n",
+        ]
+        suppressions = _parse_suppression_comments(lines)
+        assert suppressions[1] == {"SEC008"}
+        assert suppressions[2] == {"E009"}
 
     def test_even_caret_ampersand_starts_a_directive(self) -> None:
         """^^& is a separator, so the remark after it is a real directive."""

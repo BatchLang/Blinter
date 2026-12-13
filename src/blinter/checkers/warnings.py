@@ -14,6 +14,7 @@ from blinter.checkers.cmd_extended import (
 )
 from blinter.checkers.warnings_compat import _check_compatibility_warnings
 from blinter.constants import PSEUDO_ENV_VARS
+from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import _is_blank_or_comment
 from blinter.parsing.structure import (
@@ -459,18 +460,85 @@ def _check_pseudo_env_assignment(line: str, line_num: int) -> List[LintIssue]:
     )
 
 
-def _check_set_a_octal_literal(stripped: str, line_num: int) -> List[LintIssue]:
+_SET_A_OCTAL_TOKEN_RE = re.compile(r"(?<![\w])0\d+\b")
+_PLAIN_OCTAL_SET_RE = re.compile(
+    r'^set\s+"?([A-Za-z_][\w]*)=([^"\s]*)"?\s*$',
+    re.IGNORECASE,
+)
+_OCTAL_TRAP_VALUE_RE = re.compile(r"0\d*[89]\d*")
+_SET_A_OPERAND_RE = re.compile(r"\b[A-Za-z_]\w*\b")
+
+
+def _octal_trap_names(lines: list[str], line_num: int) -> set[str]:
+    """Return names whose latest plain SET is an invalid octal constant."""
+    values: dict[str, str] = {}
+    for line in lines[: line_num - 1]:
+        body = line.strip()
+        if body.lower().startswith("set /"):
+            continue
+        match = _PLAIN_OCTAL_SET_RE.match(body)
+        if match is None:
+            continue
+        values[str(match.group(1)).lower()] = str(match.group(2))
+    return {
+        name
+        for name, value in values.items()
+        if _OCTAL_TRAP_VALUE_RE.fullmatch(value) is not None
+    }
+
+
+def _set_a_operand_names(stripped: str) -> list[str]:
+    """Return names read by a SET /A expression, not the assignment targets."""
+    expression = stripped.split("=", 1)[-1]
+    names: list[str] = []
+    for part in expression.split(","):
+        _lhs, sep, rhs = part.partition("=")
+        text = rhs if sep else part
+        for match in _SET_A_OPERAND_RE.finditer(text):
+            token = match.group(0)
+            if isinstance(token, str):
+                names.append(token)
+    return names
+
+
+def _outside_percent_expansions(text: str) -> str:
+    """Return ``text`` with ``%VAR%`` spans blanked out.
+
+    ``%name:~08,1%`` is substring syntax. The digits never reach SET /A as a
+    numeric literal.
+    """
+    return re.sub(r"%[^%\r\n]*%", " ", text)
+
+
+def _check_set_a_octal_literal(
+    stripped: str, line_num: int, lines: list[str] | None = None
+) -> List[LintIssue]:
     """Check SET /A leading-zero octal literals (W045)."""
-    if re.search(
-        r"set\s+/a\s+[^=]*=\s*0[0-7]+\b",
-        stripped,
-        re.IGNORECASE,
-    ):
+    if re.match(
+        r"set\s+/a\b", stripped, re.IGNORECASE
+    ) and _SET_A_OCTAL_TOKEN_RE.search(_outside_percent_expansions(stripped)):
         return [
             LintIssue(
                 line_number=line_num,
                 rule=RULES["W045"],
                 context="SET /A interprets leading-zero values as octal",
+            )
+        ]
+    if lines is None or re.match(r"set\s+/a\b", stripped, re.IGNORECASE) is None:
+        return []
+    trapped = _octal_trap_names(lines, line_num)
+    for name in _set_a_operand_names(stripped):
+        if name.lower() not in trapped:
+            continue
+        logger.debug("W045 octal trap variable %s on line %s", name, line_num)
+        return [
+            LintIssue(
+                line_number=line_num,
+                rule=RULES["W045"],
+                context=(
+                    f"SET /A reads {name} as octal; a value such as 08 "
+                    "drops the 8 and becomes 0"
+                ),
             )
         ]
     return []
@@ -591,7 +659,9 @@ def _for_f_skips_empty_csv_fields(lowered: str) -> bool:
         return False
     do_at = re.search(r"\)\s*do\b", lowered)
     head = lowered if do_at is None else lowered[: do_at.start()]
-    return re.search(r":,=,[^,\s]", head) is None
+    # ``:,,=, ,`` inserts a space so the empty field survives. ``:,=,#``
+    # inserts a visible prefix. Either one keeps the column.
+    return re.search(r":,+=,(?:[^\s,]| )", head) is None
 
 
 def _check_for_f_null_fields(stripped: str, line_num: int) -> List[LintIssue]:
@@ -895,7 +965,7 @@ def _check_warning_issues(
     issues.extend(_check_bare_shift_mutates_pct0(stripped, line_num))
     issues.extend(_check_digit_prefixed_variable(stripped, line_num))
     issues.extend(_check_double_digit_batch_param(stripped, line_num))
-    issues.extend(_check_set_a_octal_literal(stripped, line_num))
+    issues.extend(_check_set_a_octal_literal(stripped, line_num, line_context))
     issues.extend(_check_unquoted_numeric_if_compare(stripped, line_num))
     issues.extend(
         _check_substring_on_unset_var(

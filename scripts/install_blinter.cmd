@@ -100,20 +100,20 @@ REM ============================================================================
 
 REM Attempt to change to system drive to avoid issues with current directory/drive
 cd /d "%SystemDrive%" >nul 2>&1
-if %errorlevel% neq 0 (
+if "%errorlevel%" neq "0" (
     echo Failed to change to %SystemDrive%. Error code: %errorlevel%
 )
 
 REM Check if running as administrator (script should run as normal user)
 net session >nul 2>&1
-if %errorlevel% equ 0 (
+if "%errorlevel%" equ "0" (
     echo ERROR: This script is intended to be run as a user. Please run without administrator privileges.
     goto :error_exit
 )
 
 REM Check if curl is installed and can start
 curl --version >nul 2>&1
-if %errorlevel% neq 0 (
+if "%errorlevel%" neq "0" (
     echo ERROR: Curl is not installed or in PATH.
     goto :error_exit
 )
@@ -217,13 +217,28 @@ if exist "%BLINTER_BIN%\blinter.exe" (
 
 if exist "%BLINTER_RELEASE_FILE%" (
     set /p INSTALLED_RELEASE=<"%BLINTER_RELEASE_FILE%"
+    set "INSTALLED_ARCH="
+    for /f "usebackq skip=1 delims=" %%A in ("%BLINTER_RELEASE_FILE%") do (
+        if not defined INSTALLED_ARCH set "INSTALLED_ARCH=%%A"
+    )
     if not "!INSTALLED_RELEASE!"=="" (
         if /i not "!INSTALLED_RELEASE:~0,1!"=="v" set "INSTALLED_RELEASE="
     )
     if "!INSTALLED_RELEASE!"=="!BLINTER_VERSION!" (
         if exist "%BLINTER_BIN%\blinter.exe" if not "!CURRENT_VERSION!"=="" (
-            echo Blinter !BLINTER_VERSION! is already installed and up to date.
-            goto :end
+            if /I "!INSTALLED_ARCH!"=="!BLINTER_ARCH!" (
+                echo Blinter !BLINTER_VERSION! is already installed and up to date.
+                call :repair_user_path
+                goto :end
+            )
+            if "!INSTALLED_ARCH!"=="" (
+                echo The release marker has no build. Reinstalling the !BLINTER_ARCH! build...
+            ) else (
+                echo Recorded build "!INSTALLED_ARCH!" does not match !BLINTER_ARCH!. Reinstalling...
+            )
+            echo.
+            set NEEDS_BACKUP=1
+            goto :install_plan_done
         )
         echo Blinter !BLINTER_VERSION! is recorded as installed, but blinter.exe is missing or did not run.
         echo.
@@ -248,13 +263,27 @@ if exist "%BLINTER_RELEASE_FILE%" (
     echo.
 )
 
+:install_plan_done
+
 REM Backup existing installation if upgrading
 if !NEEDS_BACKUP! equ 1 (
     echo Creating backup of existing installation...
     echo.
     mkdir "%BLINTER_BACKUP%" >nul 2>&1
-    if exist "%BLINTER_BIN%\blinter.exe" copy /Y "%BLINTER_BIN%\blinter.exe" "%BLINTER_BACKUP%\" >nul 2>&1
-    if exist "%BLINTER_RELEASE_FILE%" copy /Y "%BLINTER_RELEASE_FILE%" "%BLINTER_BACKUP%\" >nul 2>&1
+    if exist "%BLINTER_BIN%\blinter.exe" (
+        copy /Y "%BLINTER_BIN%\blinter.exe" "%BLINTER_BACKUP%\" >nul 2>&1
+        if !errorlevel! neq 0 (
+            echo ERROR: Failed to back up blinter.exe. The existing install was left in place.
+            goto :error_exit
+        )
+    )
+    if exist "%BLINTER_RELEASE_FILE%" (
+        copy /Y "%BLINTER_RELEASE_FILE%" "%BLINTER_BACKUP%\" >nul 2>&1
+        if !errorlevel! neq 0 (
+            echo ERROR: Failed to back up installed_release.txt. The existing install was left in place.
+            goto :error_exit
+        )
+    )
 )
 
 REM Download Blinter
@@ -324,9 +353,30 @@ if not exist "!BLINTER_SOURCE_EXE!" (
     goto :error_restore
 )
 
-REM Install Blinter executable
+REM Install Blinter executable. Stop the copy in this folder first so the
+REM replace is not blocked by a running blinter.exe.
 echo Installing Blinter executable...
 echo.
+if exist "%BLINTER_BIN%\blinter.exe" (
+    echo Checking for a running Blinter...
+    echo.
+    set "PS_STOP_BLINTER=%BLINTER_TEMP%_stop.ps1"
+    set "PS_STOP_OUT=%BLINTER_TEMP%_stop.out"
+    set "PS_STOP_ERR=%BLINTER_TEMP%_stop.err"
+    call :write_stop_blinter_script
+    powershell -NoProfile -ExecutionPolicy RemoteSigned -File "!PS_STOP_BLINTER!" > "!PS_STOP_OUT!" 2> "!PS_STOP_ERR!"
+    if !errorlevel! neq 0 (
+        echo ERROR: Failed to stop the installed blinter.exe.
+        if exist "!PS_STOP_ERR!" type "!PS_STOP_ERR!"
+        goto :error_restore
+    )
+    for /f "usebackq delims=" %%p in ("!PS_STOP_OUT!") do (
+        echo Terminated !BLINTER_BIN!\blinter.exe ^(PID %%p^)
+    )
+    if exist "!PS_STOP_BLINTER!" del /F /Q "!PS_STOP_BLINTER!" >nul 2>&1
+    if exist "!PS_STOP_OUT!" del /F /Q "!PS_STOP_OUT!" >nul 2>&1
+    if exist "!PS_STOP_ERR!" del /F /Q "!PS_STOP_ERR!" >nul 2>&1
+)
 copy /Y "!BLINTER_SOURCE_EXE!" "%BLINTER_BIN%\blinter.exe" >nul 2>&1
 if !errorlevel! neq 0 (
     echo ERROR: Failed to install blinter.exe. Error code: !errorlevel!
@@ -351,26 +401,17 @@ if !errorlevel! neq 0 (
     goto :error_restore
 )
 
-REM Write release marker
-echo !BLINTER_VERSION!> "%BLINTER_RELEASE_FILE%"
+REM Write release marker. Line 1 is the tag. Line 2 is the build.
+(
+echo !BLINTER_VERSION!
+echo !BLINTER_ARCH!
+) > "%BLINTER_RELEASE_FILE%"
 if !errorlevel! neq 0 (
     echo WARNING: Failed to write release marker at %BLINTER_RELEASE_FILE%
     echo.
 )
 
-REM Update PATH environment variable
-echo.
-echo Updating PATH environment variable...
-echo.
-set "PS_UPDATE_PATH=%BLINTER_TEMP%_update_path.ps1"
-call :write_update_path_script
-powershell -NoProfile -ExecutionPolicy RemoteSigned -File "!PS_UPDATE_PATH!" 2>&1
-if !errorlevel! neq 0 (
-    echo WARNING: Failed to update User PATH environment variable.
-    echo You may need to manually add %BLINTER_BIN% to your PATH.
-    echo.
-)
-if exist "!PS_UPDATE_PATH!" del /F /Q "!PS_UPDATE_PATH!" >nul 2>&1
+call :repair_user_path
 
 REM Update PATH for current session
 set "PATH=%PATH%;%BLINTER_BIN%"
@@ -404,7 +445,7 @@ if exist "%BLINTER_BACKUP%" rmdir /S /Q "%BLINTER_BACKUP%" >nul 2>&1
 
 echo.
 echo +============================================================+
-echo + SUCCESS: Blinter !BLINTER_VERSION! installed successfully! +
+echo + SUCCESS: Blinter !BLINTER_VERSION! installed successfully^^! +
 echo +============================================================+
 echo.
 echo Installation directory: %BLINTER_BIN%
@@ -589,6 +630,45 @@ echo }
 ) > "!PS_UPDATE_PATH!"
 exit /b 0
 
+REM Add the install folder to User PATH when it is missing.
+:repair_user_path
+echo.
+echo Updating PATH environment variable...
+echo.
+set "PS_UPDATE_PATH=%BLINTER_TEMP%_update_path.ps1"
+call :write_update_path_script
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File "!PS_UPDATE_PATH!" 2>&1
+if !errorlevel! neq 0 (
+    echo WARNING: Failed to update User PATH environment variable.
+    echo You may need to manually add %BLINTER_BIN% to your PATH.
+    echo.
+)
+if exist "!PS_UPDATE_PATH!" del /F /Q "!PS_UPDATE_PATH!" >nul 2>&1
+exit /b 0
+
+REM Stop only the installed blinter.exe, not another copy earlier on PATH.
+:write_stop_blinter_script
+(
+echo #Requires -Version 5.1
+echo $ErrorActionPreference = 'Stop'
+echo $target = Join-Path $env:BLINTER_BIN 'blinter.exe'
+echo $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'blinter.exe'"^)
+echo foreach ($process in $processes^) {
+echo     $image = [string]$process.ExecutablePath
+echo     if (-not $image^) { continue }
+echo     if ($image -ine $target^) { continue }
+echo     try {
+echo         Stop-Process -Id $process.ProcessId -Force
+echo         Write-Output $process.ProcessId
+echo     } catch {
+echo         Write-Error $_
+echo         exit 1
+echo     }
+echo }
+echo exit 0
+) > "!PS_STOP_BLINTER!"
+exit /b 0
+
 REM Subroutine: remove temporary install files and helper scripts
 :cleanup
 if exist "%BLINTER_TEMP%.zip" del /F /Q "%BLINTER_TEMP%.zip" >nul 2>&1
@@ -599,6 +679,7 @@ if exist "%BLINTER_TEMP%_file_size.ps1" del /F /Q "%BLINTER_TEMP%_file_size.ps1"
 if exist "%BLINTER_TEMP%_hash_verify.ps1" del /F /Q "%BLINTER_TEMP%_hash_verify.ps1" >nul 2>&1
 if exist "%BLINTER_TEMP%_expand.ps1" del /F /Q "%BLINTER_TEMP%_expand.ps1" >nul 2>&1
 if exist "%BLINTER_TEMP%_update_path.ps1" del /F /Q "%BLINTER_TEMP%_update_path.ps1" >nul 2>&1
+if exist "%BLINTER_TEMP%_stop.ps1" del /F /Q "%BLINTER_TEMP%_stop.ps1" >nul 2>&1
 exit /b 0
 
 REM Restore previous installation after a failed upgrade, then clean up
@@ -607,20 +688,30 @@ if !NEEDS_BACKUP! equ 1 (
     if exist "%BLINTER_BACKUP%" (
         echo.
         echo Attempting to restore previous installation...
+        set "RESTORED=0"
+        set "RESTORE_FAILED=0"
         if exist "%BLINTER_BACKUP%\blinter.exe" (
             copy /Y "%BLINTER_BACKUP%\blinter.exe" "%BLINTER_BIN%\" >nul 2>&1
             if !errorlevel! neq 0 (
                 echo WARNING: Failed to restore blinter.exe from backup.
+                set "RESTORE_FAILED=1"
+            ) else (
+                set "RESTORED=1"
             )
         )
         if exist "%BLINTER_BACKUP%\installed_release.txt" (
             copy /Y "%BLINTER_BACKUP%\installed_release.txt" "%BLINTER_DIR%\" >nul 2>&1
             if !errorlevel! neq 0 (
                 echo WARNING: Failed to restore installed_release.txt from backup.
+                set "RESTORE_FAILED=1"
+            ) else (
+                set "RESTORED=1"
             )
         )
-        echo Previous installation restored.
-        echo.
+        if !RESTORE_FAILED! equ 0 if !RESTORED! equ 1 (
+            echo Previous installation restored.
+            echo.
+        )
     )
 )
 call :cleanup
@@ -643,5 +734,5 @@ exit /b 1
 
 REM Successful completion
 :end
-endlocal
+endlocal & set "PATH=%PATH%"
 exit /b 0

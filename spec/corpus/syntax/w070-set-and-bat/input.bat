@@ -1,2 +1,2 @@
 @echo off
-set foo=bar && echo ok
+set foo=bar && if errorlevel 1 echo stale

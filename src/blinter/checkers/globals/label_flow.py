@@ -71,6 +71,27 @@ def _skip_quoted_or_caret(text: str, index: int, quote: str) -> tuple[int, str] 
     return None
 
 
+def _for_in_is_glued(text: str) -> bool:
+    """Return True when the FOR ``IN`` keyword is immediately followed by ``(``.
+
+    ``in(a)`` is a syntax error. ``in (a)`` is the set. The first ``in`` word
+    is the keyword; a later ``in(`` inside the set is a value.
+    """
+    quote = ""
+    index = 0
+    length = len(text)
+    while index < length:
+        skipped = _skip_quoted_or_caret(text, index, quote)
+        if skipped is not None:
+            index, quote = skipped
+            continue
+        if _word_at(text, index, "in"):
+            cursor = index + 2
+            return cursor < length and text[cursor] == "("
+        index += 1
+    return False
+
+
 def _for_in_set_open(text: str) -> int | None:
     """Return the index of '(' that opens a FOR IN set, outside quotes."""
     quote = ""

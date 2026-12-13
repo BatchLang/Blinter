@@ -524,12 +524,18 @@ def _scan_word_at(text: str, index: int, word: str) -> bool:
 def _is_echo_statement(stripped: str) -> bool:
     """Return True when the line is an ECHO output statement.
 
-    ``echo:text`` is ECHO. ``echo-tool`` is a different command name.
+    cmd.exe treats space, tab, ``:``, ``.``, ``/`` and ``(`` as the separator
+    between ECHO and its text, so ``echo.exe`` prints ``exe``. ``echo-tool``
+    is a different command name.
     """
     lowered = stripped.lower()
-    return lowered.startswith(
-        ("echo ", "echo\t", "echo:", "@echo ", "@echo\t", "@echo:")
-    )
+    if lowered.startswith("@"):
+        lowered = lowered[1:].lstrip()
+    if not lowered.startswith("echo"):
+        return False
+    if len(lowered) == 4:
+        return True
+    return lowered[4] in " \t.:(/"
 
 
 def _command_body(line: str) -> str:

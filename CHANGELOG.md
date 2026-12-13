@@ -4,6 +4,51 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ## [Unreleased]
 
+### Fixed
+
+- E030 accepts one caret in `echo(`, `echo.`, `echo:` and `echo/` text, including inside a parenthesized block. cmd.exe prints the escaped character
+- E042 does not treat parentheses inside an IF command, such as `if 1 EQU 1 echo where (clause) get Name`, as a block. A `)` with text after a real IF or FOR group is still reported
+- E047 treats only the ECHO text as ECHO. A `)` after `|` or `&` on that line belongs to the following command
+- A `)` after a command, such as `set /a n+=1)`, closes the open block. cmd.exe pairs a following `else` with that `if`, and a later `::` comment is not inside the block
+- E038 accepts `for /f "tokens=%var%"` because cmd.exe expands the variable before it reads the option. A literal such as `tokens=abc` is still reported
+- PyMarkdown's Windows scan no longer asks Git to check-ignore every corpus directory in one command, which exceeded the command-line limit
+- E045 does not treat `CLS %nul1%` or `VER !nul1!` as arguments when that variable was set to a redirection such as `1>nul`. `CLS %msg%` is still reported when `%msg%` expands to text
+- E003 does not treat the `=` inside `%var:a=b%` as an IF comparison
+- E006 sees every name in `set /a total=1,count=2`, and a substitution such as `%DATE:/=-%` no longer hides `%NOTSET%` on the same line
+- E032 reports a trailing space only after an odd caret run. `echo caret^^` followed by a space prints a caret and does not continue
+- E033 reports `echo 100^%`. A caret does not keep the percent sign
+- E047 still reports an unescaped `&` inside `IN ('...')` when the command text contains the word usebackq
+- W034 does not treat a quoted FOR /F string such as `("hello world")` as a filename
+- W048 accepts `!row:,,=, ,!`, which keeps an empty CSV field by inserting a space
+- A `LINT:IGNORE` on a skipped embedded line, such as a PowerShell comment closer, does not suppress the next batch line
+- E049 reads delayed expansion before each `SET`. `setlocal EnableDelayedExpansion & endlocal` then `set "X=value!"` keeps the bang. `set X=hello!& endlocal` still discards it. `set "X=hello!"& setlocal EnableDelayedExpansion` keeps it
+- E042 and E044 accept `) ^` followed by `else` on the next line. `else` on its own line is still E044
+- `CALL` of `%~DP0` and `%~D0` resolves the same path as `%~dp0` and `%~d0`
+- E003 accepts `if (a)==(a)`. `if 1==1(echo glued` and `if a equ(echo` are still reported
+- E047 does not treat `echo hi | (echo INNER)` as a parenthesis inside ECHO text
+- E049 keeps `set "X=hello^!"` and `set X=hello^^!`. One unquoted caret, as in `set X=hello^!`, still drops the mark, and so does `set "X=hello^^!"`
+- W045 reports `set /a bad=08` and `set /a month=todaysMonth-1` when that variable was set to `08`. `010` is still octal. `set /a ok=8` is quiet
+- E023 and E029 accept `set /a bitAnd=3^&6` and `set /a bitXor=5^^2`. `set /a eaten=5^2` is still reported
+- W021 reports `if /i %mood% equ happy` when the variable can contain a space. Quoted comparisons stay quiet
+- W070 reports `set foo=bar && if errorlevel 1` in a `.bat` file, because ERRORLEVEL is still the previous code. `set foo=bar && echo ok` runs the echo and is quiet
+- A backtick is not a quote, a line that starts with `)` is not a mismatched block, and `> file (` groups the following lines
+- The install and uninstall scripts quote their percent-style `errorlevel` comparisons, and the success lines keep a final `!` under delayed expansion
+- `CALL "%~dp0\helper.bat"` resolves beside the caller. A backslash after `%~dp0` is not the drive root
+- The trailing-whitespace check fails the quality gate when autopep8 would change a file
+- W045 reports `08` anywhere in a `SET /A` expression, including `1+08` and `b=08`. `set /a ok=8` stays quiet
+- E033 reports a literal percent in `@echo 100%` and `if 1==1 echo 100%`. `echo 100%%` stays quiet
+- An unquoted `set name=1>nul` or `set name=1<nul` stores nothing, so `cls %name%` is not E045. `set name=12>nul` stores `12`, which is an argument. `%name%` expands before redirection is parsed, and `!name!` expands after it
+- The Windows installer keeps the PATH update in the current cmd session and stops before replacing `blinter.exe` when the backup copy fails. Both installers say the previous install was restored only after a restore copy succeeds
+- The cmd.exe oracle deletes files a fixture writes next to its input
+- The documented install and uninstall commands keep the script's exit code, delete the downloaded script after the installer changes directory, and return to the original directory
+- `@for` and `@if` are checked for a missing `DO` and for a block parenthesis on the next line. A later `if 1=1` after `IF EXIST` is E003. `useback` is the `usebackq` synonym for E030 and E047. `set "P=C^!d!"` is E049
+- `if(1)==(1)` is no longer E003. A space inside `if ( 1==1 )`, `else(`, and `in(` are syntax errors. A path suffix after `%VAR%` no longer hides a later unclosed percent
+- A called script that cannot be read is skipped and the run exits 1. A symlink is read with `readlink` before `resolve`, so a target outside the scan root or a UNC or device target is not opened
+- A caret inside an open quote is not E032. A same-line `echo text (parens)` is E047. A quoted IF left side with an unquoted `%VAR%` on the right is W021. Digits inside `%name:~08,1%` are not W045. `echo done & del *.*` is SEC003
+- A quoted `2> &1` or `2>&1` is text. `eol=#` is one character. A backtick after `DO` is not a `FOR /F` command. A single `=` is still reported when a later command is `IF EXIST`. `if %mood% equ "happy"` is still unquoted on the left. A `*` in the command after the comparison is not an IF wildcard
+- A `REM` directive inside double quotes is not a suppression, and neither is `REM` on a line whose first character was escaped by the previous caret. A second `& REM` directive on the same line is applied as well
+- The Docs7 pages now match the 195-rule registry, the 713-fixture corpus, the 1.1.78 MegaLinter pin, and the Windows CI step that runs the installer test on its own
+
 ### Changed
 
 - The Nuitka build environment takes its Python from `UV_PYTHON`, which CI sets from the job's `python-version`

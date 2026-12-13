@@ -88,6 +88,8 @@ scripts.blinter = "blinter.cli.main:main"
 package = true
 # Downstream packagers run the suite from the sdist. scripts/ stays in git.
 build-backend.source-exclude = [
+  "spec/corpus/**/log.txt",
+  "spec/corpus/**/temp.txt",
   "tests/.hypothesis/**",
   "tests/.pytest_cache/**",
   "tests/pytest.log",

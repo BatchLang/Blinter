@@ -2964,50 +2964,61 @@ class TestInlineSuppressions:
             return temp_file.name
 
     def test_lint_ignore_line_all_rules(self) -> None:
-        """Test LINT:IGNORE-LINE suppressing all rules on same line."""
-        content = """@ECHO OFF
-echo lowercase  REM LINT:IGNORE-LINE
+        """LINT:IGNORE-LINE after & suppresses every finding on that line."""
+        plain = """@ECHO OFF
+set PASSWORD=hunter2
 EXIT /b 0
 """
+        content = """@ECHO OFF
+set PASSWORD=hunter2 & REM LINT:IGNORE-LINE
+EXIT /b 0
+"""
+        plain_file = self.create_temp_batch_file(plain)
         temp_file = self.create_temp_batch_file(content)
         try:
-            issues = lint_batch_file(temp_file)
-            # Line 2 should have no issues because of LINT:IGNORE-LINE
-            line2_issues = [i for i in issues if i.line_number == 2]
-            assert len(line2_issues) == 0
+            plain_codes = {
+                issue.rule.code
+                for issue in lint_batch_file(plain_file)
+                if issue.line_number == 2
+            }
+            assert "SEC008" in plain_codes
+            line2_issues = [
+                issue for issue in lint_batch_file(temp_file) if issue.line_number == 2
+            ]
+            assert line2_issues == []
         finally:
+            os.unlink(plain_file)
             os.unlink(temp_file)
 
     def test_lint_ignore_line_specific_rules(self) -> None:
-        """Test LINT:IGNORE-LINE with specific rule codes."""
+        """LINT:IGNORE-LINE SEC008 suppresses that code and leaves the others."""
         content = """@ECHO OFF
-echo lowercase  REM LINT:IGNORE-LINE STY001
+set PASSWORD=hunter2 & REM LINT:IGNORE-LINE SEC008
 EXIT /b 0
 """
         temp_file = self.create_temp_batch_file(content)
         try:
-            issues = lint_batch_file(temp_file)
-            # Should suppress STY001 but not other rules
-            sty001_line2 = [
-                i for i in issues if i.line_number == 2 and i.rule.code == "STY001"
+            line2 = [
+                issue for issue in lint_batch_file(temp_file) if issue.line_number == 2
             ]
-            assert len(sty001_line2) == 0
+            assert "SEC008" not in {issue.rule.code for issue in line2}
+            assert line2
         finally:
             os.unlink(temp_file)
 
     def test_lint_ignore_next_line_all_rules(self) -> None:
-        """Test LINT:IGNORE suppressing all rules on next line."""
+        """LINT:IGNORE suppresses every finding on the next line."""
         content = """@ECHO OFF
 REM LINT:IGNORE
-echo lowercase
+set PASSWORD=hunter2
 EXIT /b 0
 """
         temp_file = self.create_temp_batch_file(content)
         try:
-            issues = lint_batch_file(temp_file)
-            # Line 3 should have no issues because of LINT:IGNORE on line 2
-            line3_issues = [i for i in issues if i.line_number == 3]
-            assert len(line3_issues) == 0
+            line3_issues = [
+                issue for issue in lint_batch_file(temp_file) if issue.line_number == 3
+            ]
+            assert line3_issues == []
         finally:
             os.unlink(temp_file)
 
@@ -3364,8 +3375,8 @@ exit /b 0
             os.unlink(temp_file)
 
     def test_w070_set_andand_bat_only(self) -> None:
-        """W070 fires for SET && in .bat files and not in .cmd files."""
-        bat_content = "@echo off\nset foo=bar && echo ok\n"
+        """W070 fires when a .bat SET && chain then reads ERRORLEVEL."""
+        bat_content = "@echo off\nset foo=bar && if errorlevel 1 echo stale\n"
         bat_file = self.create_temp_batch_file(bat_content)
         try:
             bat_codes = {issue.rule.code for issue in lint_batch_file(bat_file)}

@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "if(1)==(1) compares parenthesized operands and keeps running",
+  "lines": {},
+  "must_not": [
+    "E003"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

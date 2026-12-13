@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "An even caret run is a literal caret, so a following space is not a broken continuation (E032 negative)",
+  "lines": {},
+  "must_not": ["E032"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

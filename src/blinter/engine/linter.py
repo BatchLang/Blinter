@@ -178,7 +178,7 @@ def lint_batch_file(  # pylint: disable=too-many-locals
             issue.file_path = file_path
 
     # Parse inline suppression comments
-    suppressions = _parse_suppression_comments(lines)
+    suppressions = _parse_suppression_comments(lines, skip_lines)
 
     # Filter issues based on configuration and inline suppressions
     filtered_issues = _filter_issues_by_config(issues, config, suppressions)

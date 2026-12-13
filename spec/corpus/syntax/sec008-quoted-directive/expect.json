@@ -1,0 +1,11 @@
+{
+  "config": {},
+  "description": "An ampersand inside quotes does not start a suppression (SEC008)",
+  "lines": {
+    "2": ["SEC008"]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": ["SEC008"],
+  "tags": ["syntax"]
+}

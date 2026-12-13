@@ -3,7 +3,7 @@
 # pylint: disable=too-many-lines
 # Rule catalog is intentionally centralized in one module.
 # THIS FILE IS GENERATED — edit spec/data/rules.yaml and run:
-#   py scripts/spec/generate_rules.py
+#   uv run python scripts/spec/generate_rules.py
 
 from typing import Dict
 
@@ -345,7 +345,7 @@ RULES: Dict[str, Rule] = {
         name="SET value ends with an exclamation mark",
         severity=RuleSeverity.ERROR,
         explanation="With delayed expansion enabled, cmd.exe treats a trailing ! on a SET value as the start of a variable name and discards it when the name never closes",
-        recommendation="Escape a literal exclamation mark as ^! or assign the value before enabling delayed expansion",
+        recommendation='Inside quotes one caret keeps the mark: set "X=hello^!". Outside quotes use two: set X=hello^^!. One unquoted caret still drops the mark.',
     ),
     # Performance Level Rules (P001-P999)
     "P001": Rule(
@@ -1028,7 +1028,7 @@ RULES: Dict[str, Rule] = {
         name="IF comparison without quotes",
         severity=RuleSeverity.WARNING,
         explanation="IF comparisons should be quoted to handle spaces and special characters",
-        recommendation='Use quotes: IF "%var%"=="value" instead of IF %var%==value',
+        recommendation='Quote both sides: IF "%var%"=="value", or IF /I "%var%" EQU "value"',
     ),
     "W022": Rule(
         code="W022",
@@ -1188,7 +1188,7 @@ RULES: Dict[str, Rule] = {
         code="W045",
         name="SET /A leading zero octal literal",
         severity=RuleSeverity.WARNING,
-        explanation="Numeric literals with leading zeros are interpreted as octal in SET /A",
+        explanation="Numeric literals with a leading zero are octal in SET /A. 010 is 8. 08 and 09 are invalid, and a variable holding 08 is read as 0, so subtracting 1 stores -1",
         recommendation="Remove leading zeros or use explicit base notation for clarity",
     ),
     "W046": Rule(
@@ -1363,8 +1363,8 @@ RULES: Dict[str, Rule] = {
         code="W070",
         name="SET PATH or PROMPT chained with AND in a .bat file",
         severity=RuleSeverity.WARNING,
-        explanation="In .bat files SET, PATH, and PROMPT do not reset ERRORLEVEL to 0 on success, so cmd1 && cmd2 may skip the second command; .cmd files do reset it",
-        recommendation="Avoid && after SET, PATH, or PROMPT in .bat files; use a separate line, or rename the script to .cmd",
+        explanation="In .bat files a successful SET, PATH, or PROMPT leaves ERRORLEVEL unchanged, and && still runs the next command. A test of ERRORLEVEL in that chain sees the old code. .cmd files reset ERRORLEVEL to 0",
+        recommendation="Do not test ERRORLEVEL in the same && chain as SET, PATH, or PROMPT in a .bat file. Rename the script to .cmd when SET should clear ERRORLEVEL",
     ),
     "W071": Rule(
         code="W071",

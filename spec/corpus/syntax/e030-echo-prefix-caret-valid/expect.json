@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "One caret in echo(, echo., echo: and echo/ text is the escaped character (E030 negative)",
+  "lines": {},
+  "must_not": ["E030"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

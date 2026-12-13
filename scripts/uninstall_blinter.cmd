@@ -53,13 +53,13 @@ REM ============================================================================
 
 REM Attempt to change to system drive to avoid issues with current directory/drive
 cd /d "%SystemDrive%" >nul 2>&1
-if %errorlevel% neq 0 (
+if "%errorlevel%" neq "0" (
     echo Failed to change to %SystemDrive%. Error code: %errorlevel%
 )
 
 REM Check if running as administrator (script should run as normal user)
 net session >nul 2>&1
-if %errorlevel% equ 0 (
+if "%errorlevel%" equ "0" (
     echo ERROR: This script is intended to be run as a user. Please run without administrator privileges.
     goto :error_exit
 )
@@ -74,21 +74,14 @@ echo + Blinter Uninstaller +
 echo +=====================+
 echo.
 
-REM Check if Blinter is installed
-if not exist "%BLINTER_BIN%" (
-    echo Blinter installation not found at: %BLINTER_BIN%
+REM A missing folder can still leave the bin directory on User PATH.
+set FILES_FOUND=0
+if exist "%BLINTER_DIR%" set FILES_FOUND=1
+if not exist "%BLINTER_DIR%" (
+    echo Blinter installation not found at: %BLINTER_DIR%
     echo.
-    echo Nothing to uninstall.
-    goto :end
-)
-
-if not exist "%BLINTER_BIN%\blinter.exe" (
-    if not exist "%BLINTER_RELEASE_FILE%" (
-        echo Blinter installation not found at: %BLINTER_BIN%
-        echo.
-        echo Nothing to uninstall.
-        goto :end
-    )
+    echo Checking User PATH for a leftover Blinter folder...
+    echo.
 )
 
 REM Display current version if available
@@ -182,15 +175,22 @@ REM Remove Blinter from PATH
 echo.
 echo Removing Blinter from User PATH...
 echo.
+set PATH_REMOVED=0
 set "PS_REMOVE_PATH=%BLINTER_TEMP%_remove_path.ps1"
+set "PS_REMOVE_OUT=%BLINTER_TEMP%_remove.out"
 call :write_remove_path_script
-powershell -NoProfile -ExecutionPolicy RemoteSigned -File "!PS_REMOVE_PATH!" 2>&1
-if !errorlevel! neq 0 (
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File "!PS_REMOVE_PATH!" > "!PS_REMOVE_OUT!" 2>&1
+set "PS_REMOVE_EXIT=!errorlevel!"
+if exist "!PS_REMOVE_OUT!" type "!PS_REMOVE_OUT!"
+findstr /C:"Blinter removed from User PATH" "!PS_REMOVE_OUT!" >nul 2>&1
+if not errorlevel 1 set PATH_REMOVED=1
+if !PS_REMOVE_EXIT! neq 0 (
     echo WARNING: Failed to remove Blinter from User PATH.
     echo You may need to manually remove it from your environment variables.
     echo.
 )
 if exist "!PS_REMOVE_PATH!" del /F /Q "!PS_REMOVE_PATH!" >nul 2>&1
+if exist "!PS_REMOVE_OUT!" del /F /Q "!PS_REMOVE_OUT!" >nul 2>&1
 
 REM Remove Blinter installation directory after file and PATH cleanup
 echo.
@@ -213,6 +213,11 @@ if exist "%BLINTER_DIR%" (
 )
 
 REM Display final status
+if !FILES_FOUND! equ 0 if !PATH_REMOVED! equ 0 (
+    echo Nothing to uninstall.
+    echo.
+    goto :end
+)
 echo.
 if !REMOVAL_FAILED! equ 1 (
     echo +========================================+
@@ -223,7 +228,7 @@ if !REMOVAL_FAILED! equ 1 (
     echo Please review the warnings above and take manual action if needed.
 ) else (
     echo +============================================+
-    echo + SUCCESS: Blinter uninstalled successfully! +
+    echo + SUCCESS: Blinter uninstalled successfully^^! +
     echo +============================================+
 )
 echo.
@@ -308,7 +313,7 @@ echo         if ($key^) { $key.Close(^) }
 echo         Write-Host 'User PATH is empty'
 echo         exit 0
 echo     }
-echo     $pathArray = @($path -split ';' ^| Where-Object { $_ -ne '' }^)
+echo     $pathArray = @($path -split ';'^)
 echo     if ($pathArray -contains $binPath^) {
 echo         $newPath = (@($pathArray ^| Where-Object { $_ -ne $binPath }^) -join ';'^)
 echo         if ($kindName -eq 'ExpandString' -and $key^) {

@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A pipe ends ECHO text, so a following group is not an ECHO parenthesis (E047 negative)",
+  "lines": {},
+  "must_not": [
+    "E047"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

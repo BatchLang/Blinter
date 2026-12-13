@@ -49,7 +49,7 @@ try {
         Write-Host 'User PATH is empty'
         exit 0
     }
-    $pathArray = @($path -split ';' | Where-Object { $_ -ne '' })
+    $pathArray = @($path -split ';')
     if ($pathArray -contains $binPath) {
         $newPath = (@($pathArray | Where-Object { $_ -ne $binPath }) -join ';')
         if ($kindName -eq 'ExpandString' -and $key) {

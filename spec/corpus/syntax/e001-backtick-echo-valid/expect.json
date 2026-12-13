@@ -1,0 +1,11 @@
+{
+  "config": {},
+  "description": "A backtick does not quote, so the ) closes the IF (E001 negative)",
+  "lines": {},
+  "must_not": [
+    "E001"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

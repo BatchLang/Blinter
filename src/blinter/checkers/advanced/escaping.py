@@ -3,7 +3,13 @@
 import re
 from typing import List
 
+from blinter.logging_config import logger
 from blinter.models import LintIssue
+from blinter.parsing.context import (
+    _double_quote_open_at_end,
+    _is_echo_statement,
+    _split_command_separators,
+)
 from blinter.rules.helpers import strip_percent_expansions
 from blinter.rules.registry import RULES
 
@@ -22,7 +28,7 @@ def _caret_inside_for_command(stripped: str, caret_pos: int) -> bool:
     for quoted in re.finditer(r"\bin\s*\('([^']*)'\)", stripped, re.IGNORECASE):
         if _span_contains(quoted, caret_pos):
             return True
-    if "usebackq" not in stripped.lower():
+    if re.search(r"usebackq?\b", stripped, re.IGNORECASE) is None:
         return False
     for ticked in re.finditer(r"\bin\s*\(`([^`]*)`\)", stripped, re.IGNORECASE):
         if _span_contains(ticked, caret_pos):
@@ -36,9 +42,8 @@ def _should_flag_caret_escape(stripped: str, caret_pos: int, line: str = "") -> 
     if _caret_inside_for_command(stripped, caret_pos):
         return False
 
-    # Check if this is an ECHO statement (likely ASCII art)
-    if re.match(r"echo\s+", stripped, re.IGNORECASE):
-        # ECHO statements often contain ASCII art with carets - don't flag these
+    # ECHO text uses one caret for a metacharacter, including echo(, echo. and echo:
+    if _is_echo_statement(stripped):
         return False
 
     # Check if this is a SET statement (storing escaped commands)
@@ -125,32 +130,86 @@ def _check_continuation_spaces(
 ) -> List[LintIssue]:
     """Check for E032: Continuation character with trailing spaces."""
     issues: List[LintIssue] = []
-    # Check if line ends with ^ followed by spaces/tabs (before the line ending)
-    if stripped.endswith("^"):
-        # Get the line without line endings
-        line_no_newline = line.rstrip("\r\n")
-        # If the line doesn't end with ^ after removing spaces,
-        # then there are trailing spaces after ^
-        if not line_no_newline.endswith("^"):
-            issues.append(
-                LintIssue(
-                    line_number, RULES["E032"], context="Caret with trailing spaces"
-                )
-            )
+    if "^" not in stripped:
+        return issues
+    line_no_newline = line.rstrip("\r\n")
+    trimmed = line_no_newline.rstrip(" \t")
+    if trimmed == line_no_newline:
+        return issues
+    if _double_quote_open_at_end(trimmed):
+        logger.debug("E032 skipped; caret is inside an open quote: %s", trimmed)
+        return issues
+    # An even caret run is a literal caret. Only an odd run continues,
+    # and whitespace after it escapes a space instead of joining the next line.
+    caret_count = len(trimmed) - len(trimmed.rstrip("^"))
+    if caret_count % 2 == 1:
+        issues.append(
+            LintIssue(line_number, RULES["E032"], context="Caret with trailing spaces")
+        )
     return issues
+
+
+_IF_UNARY_PREFIX_RE = re.compile(
+    r"if\s+(?:/i\s+)?(?:not\s+)?(?:exist|defined|errorlevel|cmdextversion)\s+\S+\s+(.*)$",
+    re.IGNORECASE,
+)
+_IF_COMPARE_PREFIX_RE = re.compile(
+    r"if\s+(?:/i\s+)?(?:not\s+)?\S+\s*(?:==|equ|neq|lss|leq|gtr|geq)\s*\S+\s+(.*)$",
+    re.IGNORECASE,
+)
+
+
+def _if_remainder(match: re.Match[str]) -> str:
+    """Return the command text captured after an IF predicate."""
+    captured = match.group(1)
+    return "" if not isinstance(captured, str) else captured.strip()
+
+
+def _command_after_if(body: str) -> str:
+    """Return the command after a leading IF predicate, if there is one."""
+    current = body.strip()
+    while True:
+        lowered = current.lower()
+        if not lowered.startswith("if ") and not lowered.startswith("if\t"):
+            return current
+        unary = _IF_UNARY_PREFIX_RE.match(current)
+        if unary is not None:
+            current = _if_remainder(unary)
+            continue
+        compared = _IF_COMPARE_PREFIX_RE.match(current)
+        if compared is not None:
+            current = _if_remainder(compared)
+            continue
+        glued = re.match(r"if\s+(\S+)\s+(.*)$", current, re.IGNORECASE)
+        if glued is not None and "==" in _if_remainder(glued):
+            rest = glued.group(2)
+            current = "" if not isinstance(rest, str) else rest.strip()
+            continue
+        return current
+
+
+def _echo_commands(stripped: str) -> List[str]:
+    """Return ECHO statements on the line, including ``@echo`` and ``if ... echo``."""
+    commands: List[str] = []
+    for part in _split_command_separators(stripped):
+        body = part.strip().lstrip("(").strip()
+        if body.startswith("@"):
+            body = body[1:].lstrip()
+        body = _command_after_if(body)
+        if _is_echo_statement(body):
+            commands.append(body)
+    return commands
 
 
 def _check_double_percent_escaping(stripped: str, line_number: int) -> List[LintIssue]:
     """Check for E033: Double percent escaping error."""
     issues: List[LintIssue] = []
-    # Look for single % in echo statements that should be %%
-    if stripped.lower().startswith("echo") and "%" in stripped:
-        # Only flag if there's a literal percentage (like "50%") not a variable reference
-        # Variable references like %var% are fine
-        # Check for percentage signs that might need escaping (number followed by %)
-        # But exclude variable references %VAR%
-        line_without_vars = strip_percent_expansions(stripped)
-        if re.search(r"\b\d+%(?!%)", line_without_vars):
+    # A caret does not escape %. ``100^%`` still swallows the percent.
+    for command in _echo_commands(stripped):
+        if "%" not in command:
+            continue
+        line_without_vars = strip_percent_expansions(command)
+        if re.search(r"\b\d+\^*+%(?!%)", line_without_vars):
             issues.append(
                 LintIssue(
                     line_number,
@@ -158,6 +217,7 @@ def _check_double_percent_escaping(stripped: str, line_number: int) -> List[Lint
                     context="Percentage needs double escaping",
                 )
             )
+            return issues
     return issues
 
 

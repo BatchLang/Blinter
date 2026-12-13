@@ -300,8 +300,30 @@ def _kill_process_tree(pid: int) -> None:
     )
 
 
+def _files_in(directory: Path) -> set[str]:
+    """Return the file names directly inside ``directory``."""
+    return {path.name for path in directory.iterdir() if path.is_file()}
+
+
+def _remove_files_created_by_case(directory: Path, before: set[str]) -> None:
+    """Delete files a fixture wrote beside its input, such as ``log.txt``."""
+    for path in directory.iterdir():
+        if path.is_file() and path.name not in before:
+            path.unlink()
+
+
 def _run_case(input_path: Path, timeout_s: float) -> int | Literal["TIMEOUT"]:
     """Run one fixture with cmd.exe and return its exit code or TIMEOUT."""
+    case_dir = input_path.parent
+    before = _files_in(case_dir)
+    try:
+        return _wait_for_cmd(input_path, timeout_s)
+    finally:
+        _remove_files_created_by_case(case_dir, before)
+
+
+def _wait_for_cmd(input_path: Path, timeout_s: float) -> int | Literal["TIMEOUT"]:
+    """Start cmd.exe on the fixture and wait, killing the tree on timeout."""
     creationflags, startupinfo = _hidden_window_args()
     with subprocess.Popen(
         ["cmd", "/c", input_path.name],

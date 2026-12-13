@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "ECHO does not make a later DEL *.* safe (SEC003)",
+  "lines": {
+    "2": [
+      "SEC003"
+    ]
+  },
+  "must_not": [],
+  "oracle": "skip",
+  "rules": [
+    "SEC003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

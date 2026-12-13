@@ -13,7 +13,7 @@ src/blinter/
   rules/
     registry.py        # RULES dict (generated from spec/data/rules.yaml)
     expansion_data.py  # Variable expansion modifiers (generated from batch-spec)
-    helpers.py         # _create_rule, _add_issue, severity helpers
+    helpers.py         # _add_issue, percent stripping, enabled-rule helpers
   parsing/
     structure.py       # Labels, SET variables, script structure
     context.py         # Comment/safe-context helpers and caret escapes
@@ -114,7 +114,7 @@ When `follow_calls` is enabled, Blinter resolves `CALL` targets to read variable
 Variable context is position-aware (available only after each `CALL` line) and includes variables from transitively called scripts within `MAX_FOLLOW_CALL_DEPTH` and `MAX_FOLLOW_CALL_FILES`.
 The CLI sets `BlinterConfig.scan_root` to the target directory (or the parent of a single file) so paths outside the scan root are not read or processed.
 `lint_batch_file()` defaults `scan_root` to the batch file's parent directory when unset, matching CLI containment for library callers.
-Follow-call lint failures on callee scripts are best-effort (logged, no exit impact); skipped primary discovery targets exit with code 1.
+A called script that cannot be read is recorded as skipped and the run exits 1. A CALL target that does not exist is ignored. Findings inside a called script that was read still do not change the exit code. An unreadable primary file exits 1 as well.
 
 ## Configuration
 
@@ -124,8 +124,8 @@ Follow-call lint failures on callee scripts are best-effort (logged, no exit imp
 
 | Code | Meaning |
 |------|---------|
-| 0 | No finding at or above `fail_on`, and every primary file was processed |
-| 1 | A finding at or above `fail_on`, a CLI or path error, no processable files, a skipped primary file, or a stale baseline entry |
+| 0 | No finding at or above `fail_on`, every primary file was processed, and no followed script failed to read |
+| 1 | A finding at or above `fail_on`, a CLI or path error, no processable files, a skipped primary file, a followed script that could not be read, or a stale baseline entry |
 | 2 | Unexpected internal error |
 
 The failure threshold is a severity ranking (`SEVERITY_RANK` in `models.py`: Style, Performance, Warning, Security, Error).
@@ -140,7 +140,7 @@ In text mode, a run where every file fails to read exits 1 without a JSON or SAR
 | ANTLR grammar, expansion rules, command catalog, cmd-help | [`vendor/batch-spec`](../vendor/batch-spec) ([`BatchLang/batch-spec`](https://github.com/BatchLang/batch-spec), pinned in [`spec/batch-spec.lock`](../spec/batch-spec.lock)) |
 | [`spec/data/rules.yaml`](../spec/data/rules.yaml) | Rule catalog (`checker: regex`; see `RULE_COUNT`) |
 | [`spec/data/commands-linter.yaml`](../spec/data/commands-linter.yaml) | Security/style command policy (merged with batch-spec `commands.yaml` for `patterns.py`; pins W009 `older_windows_commands`) |
-| [`spec/corpus/`](../spec/corpus/) | 646 committed fixtures + `expect.json` oracles |
+| [`spec/corpus/`](../spec/corpus/) | 713 committed fixtures + `expect.json` oracles |
 | [`spec/audit/`](../spec/audit/) | Reference matrix and audit baselines |
 
 Clone with `git clone --recurse-submodules` or run `git submodule update --init --recursive` after checkout.

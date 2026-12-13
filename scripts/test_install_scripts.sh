@@ -92,7 +92,8 @@ assert_installed() {
         fail "Unexpected blinter --version output: ${version}"
     fi
     tag=${version%% *}
-    [[ $(cat -- "${marker}") == "${tag}" ]] || fail "Release marker does not match ${tag}"
+    [[ $(head -n 1 -- "${marker}") == "${tag}" ]] || fail "Release marker does not match ${tag}"
+    [[ $(sed -n '2p' -- "${marker}") == "${ARCH}" ]] || fail "Release marker build does not match ${ARCH}"
     grep -Fxq -- "${START_MARKER}" "${HOME}/.profile" || fail "${HOME}/.profile has no Blinter PATH block"
     # A new login shell must find the install through the startup file alone.
     for shell in /bin/sh /bin/bash; do

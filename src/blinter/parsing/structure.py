@@ -28,6 +28,7 @@ from blinter.parsing.context import (
     _split_command_separators,
     _split_pipe_stages,
     _split_tokens,
+    _step_double_quote,
     _strip_leading_if_predicates,
     caret_joins_next_physical_line,
     jump_lookup_key,
@@ -43,11 +44,10 @@ _LABEL_TARGET_PATTERN = re.compile(
 # ASCII-only case folding: str.upper() maps ı to I and ſ to S, so a look-alike
 # directive would suppress rules that neither a reader nor a search would see.
 # An even run of carets before & is a separator (^^&). A single caret escapes it.
-_SUPPRESSION_DIRECTIVE = re.compile(
-    r"(?:^|(?:(?<!\^)(?:\^\^)*)&\s*)@?(?:rem\s|::)\s*"
-    r"lint:ignore(-line)?(?=\s|$)(.*)$",
-    re.IGNORECASE | re.ASCII,
+_SUPPRESSION_PATTERN = (
+    r"(?:^|(?:(?<!\^)(?:\^\^)*)&\s*)@?(?:rem\s|::)\s*" + r"lint:ignore(-line)?(?=\s|$)"
 )
+_SUPPRESSION_DIRECTIVE = re.compile(_SUPPRESSION_PATTERN, re.IGNORECASE | re.ASCII)
 _SUPPRESSION_CODE = re.compile(r"^[A-Za-z]+[0-9]+$", re.ASCII)
 
 
@@ -249,11 +249,28 @@ def _set_assignment_patterns() -> List[str]:
     ]
 
 
+_SET_A_COMMA_NAME_RE = re.compile(
+    rf",\s*({_SET_VAR_NAME})(?:[+\-*/%])?=",
+    re.IGNORECASE,
+)
+
+
+def _add_set_a_comma_names(text: str, set_vars: Set[str]) -> None:
+    """Record every name in ``set /a total=1,count=2``."""
+    if re.search(r"\bset\s+/a\b", text, re.IGNORECASE) is None:
+        return
+    for match in _SET_A_COMMA_NAME_RE.finditer(text):
+        name = str(match.group(1)).upper()
+        set_vars.add(name)
+        logger.debug("SET /A comma assignment defines %s", name)
+
+
 def _add_sets_from_text(text: str, set_vars: Set[str]) -> None:
     """Record variable names assigned by SET or CALL :label in one segment."""
     for pattern in _set_assignment_patterns():
         for set_match in re.finditer(pattern, text, re.IGNORECASE):
             set_vars.add(str(set_match.group(1)).upper())
+    _add_set_a_comma_names(text, set_vars)
     for call_match in _CALL_LABEL_VAR_PATTERN.finditer(text):
         set_vars.add(str(call_match.group(1)).upper())
 
@@ -405,7 +422,58 @@ def _record_suppression(
     suppressions.setdefault(target, set()).update(codes)
 
 
-def _parse_suppression_comments(lines: List[str]) -> Dict[int, Set[str]]:
+def _mask_quoted_spans(text: str) -> str:
+    """Replace double-quoted characters with spaces.
+
+    An ``&`` inside quotes is data, so it must not start a suppression
+    directive. An unclosed quote masks the rest of the line. ``""`` inside
+    a quote stays inside, and a caret outside a quote escapes the next
+    character.
+    """
+    chars = list(text)
+    index = 0
+    in_quote = False
+    length = len(text)
+    while index < length:
+        start = index
+        next_index, in_quote = _step_double_quote(text, index, in_quote)
+        if in_quote or text[start] == '"':
+            for pos in range(start, next_index):
+                chars[pos] = " "
+        index = next_index
+    return "".join(chars)
+
+
+def _caret_escapes_line_start(lines: List[str], line_number: int) -> bool:
+    """Return True when the previous line's caret escapes this line's first character.
+
+    ``echo hi^`` then ``REM LINT:IGNORE`` is ``echo hiEM ...``. That REM is
+    not a comment. A leading space is the escaped character, so ``REM``
+    after that space is still a comment.
+    """
+    if line_number < 2:
+        return False
+    if not caret_joins_next_physical_line(lines[line_number - 2]):
+        return False
+    raw = lines[line_number - 1]
+    return bool(raw) and raw[0] not in " \t"
+
+
+def _directives_on_line(stripped: str) -> List[Tuple[bool, str, bool]]:
+    """Return each directive as ``(same_line, code_text, at_column_zero)``."""
+    masked = _mask_quoted_spans(stripped)
+    matches = list(_SUPPRESSION_DIRECTIVE.finditer(masked))
+    directives: List[Tuple[bool, str, bool]] = []
+    for index, match in enumerate(matches):
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(stripped)
+        rest = stripped[match.end() : end].strip()
+        directives.append((match.group(1) is not None, rest, match.start() == 0))
+    return directives
+
+
+def _parse_suppression_comments(
+    lines: List[str], skip_lines: Optional[Set[int]] = None
+) -> Dict[int, Set[str]]:
     """
     Parse inline suppression comments from batch file lines.
 
@@ -430,19 +498,28 @@ def _parse_suppression_comments(lines: List[str]) -> Dict[int, Set[str]]:
         ECHO '' .... Represents a " character
     """
     suppressions: Dict[int, Set[str]] = {}
+    ignored = skip_lines or set()
 
     for line_number, line in enumerate(lines, start=1):
-        match = _SUPPRESSION_DIRECTIVE.search(line.strip())
-        if match is None:
+        stripped = line.strip()
+        directives = _directives_on_line(stripped)
+        if not directives:
             continue
-        rest_raw = match.group(2)
-        rest = rest_raw.strip() if isinstance(rest_raw, str) else ""
-        _record_suppression(
-            suppressions,
-            line_number,
-            match.group(1) is not None,
-            rest,
-        )
+        if line_number in ignored:
+            logger.debug(
+                "Ignoring a suppression directive on embedded line %d",
+                line_number,
+            )
+            continue
+        escaped_start = _caret_escapes_line_start(lines, line_number)
+        for same_line, rest, at_start in directives:
+            if escaped_start and at_start:
+                logger.debug(
+                    "Ignoring a caret-escaped directive on line %d",
+                    line_number,
+                )
+                continue
+            _record_suppression(suppressions, line_number, same_line, rest)
 
     return suppressions
 
@@ -519,6 +596,9 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
         "_tail_live",
         "_tail_word",
         "_tail_closed",
+        "_redir_only",
+        "_redir_phase",
+        "_redir_complete",
     )
 
     def __init__(self) -> None:
@@ -535,6 +615,12 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
         self._tail_live = False
         self._tail_word = ""
         self._tail_closed = False
+        # A prefix of only redirections, with at least one finished target,
+        # means the following "(" groups that command. ``> file (`` is a
+        # block. ``echo hi > file (`` is not, and neither is ``2> (``.
+        self._redir_only = True
+        self._redir_phase = "idle"
+        self._redir_complete = False
 
     def feed(self, text: str) -> None:
         """Account for ``text`` in the order the scanner reads it."""
@@ -545,6 +631,9 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
         """Return True when the next '(' opens an IF, FOR, ELSE, or group."""
         if self._echo_word == "echo":
             return False
+        if self._redir_complete and self._redir_phase == "idle":
+            logger.debug("Redirection prefix opens a parenthesis block")
+            return True
         if not self._has_text:
             return True
         if self._tail_suppresses():
@@ -562,6 +651,7 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
         return self._tail_word.lower() in _ECHO_OR_REM
 
     def _feed_char(self, char: str) -> None:
+        self._note_redir(char)
         if char.strip():
             self._has_text = True
         self._feed_echo(char)
@@ -665,6 +755,104 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
                 self._tail_closed = True
             return
         self._tail_word += char
+
+    def note_quoted_target(self) -> None:
+        """A double-quoted span is a redirect target only after ``>`` or ``<``."""
+        if not self._redir_only:
+            return
+        if self._redir_phase in ("op", "gap"):
+            self._redir_phase = "idle"
+            self._redir_complete = True
+            return
+        self._redir_only = False
+
+    def _note_redir(self, char: str) -> None:
+        """Keep ``_redir_only`` while the prefix is nothing but redirections."""
+        if not self._redir_only:
+            return
+        phases = {
+            "idle": self._redir_idle,
+            "digit": self._redir_digit,
+            "op": self._redir_op,
+            "gap": self._redir_gap,
+            "target": self._redir_target,
+            "amp": self._redir_amp,
+            "amp_gap": self._redir_amp_gap,
+        }
+        step = phases.get(self._redir_phase)
+        if step is None:
+            self._redir_only = False
+            return
+        step(char)
+
+    def _redir_idle(self, char: str) -> None:
+        if char.isspace():
+            return
+        if char.isdigit():
+            self._redir_phase = "digit"
+            return
+        if char in "<>":
+            self._redir_phase = "op"
+            return
+        self._redir_only = False
+
+    def _redir_digit(self, char: str) -> None:
+        if char in "<>":
+            self._redir_phase = "op"
+            return
+        self._redir_only = False
+
+    def _redir_op(self, char: str) -> None:
+        if char in "<>":
+            return
+        if char == "&":
+            self._redir_phase = "amp"
+            return
+        if char.isspace():
+            self._redir_phase = "gap"
+            return
+        if char in "|&":
+            self._redir_only = False
+            return
+        self._redir_phase = "target"
+
+    def _redir_gap(self, char: str) -> None:
+        if char.isspace():
+            return
+        if char in "<>|&":
+            self._redir_only = False
+            return
+        self._redir_phase = "target"
+
+    def _redir_target(self, char: str) -> None:
+        if char.isspace():
+            self._redir_phase = "idle"
+            self._redir_complete = True
+            return
+        if char in "<>":
+            self._redir_phase = "op"
+            return
+        if char in "|&":
+            self._redir_only = False
+
+    def _redir_amp(self, char: str) -> None:
+        if char.isspace():
+            self._redir_phase = "amp_gap"
+            return
+        if char.isdigit():
+            self._redir_phase = "idle"
+            self._redir_complete = True
+            return
+        self._redir_only = False
+
+    def _redir_amp_gap(self, char: str) -> None:
+        if char.isspace():
+            return
+        if char.isdigit():
+            self._redir_phase = "idle"
+            self._redir_complete = True
+            return
+        self._redir_only = False
 
 
 class _ParenScan:  # pylint: disable=too-few-public-methods
@@ -777,27 +965,57 @@ def _apply_open_paren(scan: _ParenScan) -> None:
     scan.reset_command()
 
 
-def _apply_close_paren(scan: _ParenScan) -> None:
-    """Count a structural ')' or keep a literal one in the command buffer."""
+def _apply_close_paren(scan: _ParenScan, *, depth: int) -> None:
+    """Count a structural ')', or keep a top-level ')' that is command text.
+
+    Inside a block, cmd.exe closes at an unquoted ``)`` even after a command
+    (``set /a n+=1)``). At depth 0 that same ``)`` is data, as in
+    ``set ref=Func(4, 1)``. A line that starts with a separate ``)`` is
+    ignored. A same-line ``(`` is paired first.
+    """
     if scan.same_line_open > 0:
         scan.same_line_open -= 1
         scan.delta -= 1
         scan.reset_command()
         return
-    if not scan.command_has_text:
+    if not scan.command_has_text or depth + scan.delta > 0:
         scan.delta -= 1
         scan.reset_command()
         return
     scan.append_command(")")
 
 
-def _block_paren_delta(line: str, scan: Optional[_ParenScan] = None) -> int:
+def _bare_close_is_ignored(line: str, scan: _ParenScan, depth: int) -> bool:
+    """Return True when this line is a top-level ``)`` that cmd.exe skips.
+
+    A line whose first token is ``)`` leaves errorlevel unchanged and does
+    not run the rest of the line (``) > file``, ``) & echo``, ``)(``).
+    ``))`` and ``)echo`` are command names, so they are not this case.
+    """
+    if depth != 0 or scan.command_has_text or scan.quote or scan.same_line_open != 0:
+        return False
+    stripped = line.lstrip()
+    if not stripped.startswith(")"):
+        return False
+    if len(stripped) == 1:
+        return True
+    follower = stripped[1]
+    return follower.isspace() or follower in "&|<>("
+
+
+def _block_paren_delta(
+    line: str, scan: Optional[_ParenScan] = None, *, depth: int = 0
+) -> int:
     """Return the net IF/FOR/group parenthesis change for one line.
 
     ``scan`` is the state left by the line a caret joined to this one.
+    ``depth`` is the block depth before this line.
     """
     if scan is None:
         scan = _ParenScan()
+    if _bare_close_is_ignored(line, scan, depth):
+        logger.debug("Top-level line is only ) and cmd.exe ignores it")
+        return 0
     scan.delta = 0
     index = 0
     length = len(line)
@@ -810,8 +1028,12 @@ def _block_paren_delta(line: str, scan: Optional[_ParenScan] = None) -> int:
         if line[index] == "^":
             index += 2 if index + 1 < length else 1
             continue
-        if line[index] in '"`':
-            scan.quote = line[index]
+        if line[index] == '"':
+            end = line.find('"', index + 1)
+            if end < 0:
+                end = length
+            scan.command.note_quoted_target()
+            scan.quote = '"'
             index += 1
             continue
         redir_end = _redir_amp_end(line, index)
@@ -829,7 +1051,7 @@ def _block_paren_delta(line: str, scan: Optional[_ParenScan] = None) -> int:
             index += 1
             continue
         if line[index] == ")":
-            _apply_close_paren(scan)
+            _apply_close_paren(scan, depth=depth)
             index += 1
             continue
         scan.append_command(line[index])
@@ -841,7 +1063,7 @@ def _update_paren_depth(line: str, current_depth: int) -> int:
     """Update parentheses depth based on the line content."""
     if _is_paren_comment_line(line):
         return current_depth
-    return current_depth + _block_paren_delta(line)
+    return current_depth + _block_paren_delta(line, depth=current_depth)
 
 
 def _for_body_is_rem(text: str) -> bool:
@@ -938,7 +1160,7 @@ def _scan_paren_depth_deltas(lines: List[str]) -> List[int]:
             scan = _ParenScan()
             run_length = 0
         run_length += len(body)
-        delta = _block_paren_delta(body, scan)
+        delta = _block_paren_delta(body, scan, depth=depth)
         deltas.append(delta)
         continues = caret_joins_next_physical_line(
             line, depth_before=depth, in_continuation=joined
@@ -1019,9 +1241,15 @@ _delayed_expansion_cache_var: ContextVar[
 ] = ContextVar("delayed_expansion_cache", default=None)
 
 
+_delayed_stack_cache_var: ContextVar[
+    Optional[Dict[int, tuple[object, List[List[bool]]]]]
+] = ContextVar("delayed_stack_cache", default=None)
+
+
 def _begin_delayed_expansion_pass() -> None:
     """Start a per-lint delayed-expansion state cache for the current context."""
     _delayed_expansion_cache_var.set({})
+    _delayed_stack_cache_var.set({})
 
 
 _LEAVES_RE = re.compile(r"exit(?:[\s/)]|$)|goto[\s:]+(?P<label>\S+)", re.I)
@@ -1185,24 +1413,81 @@ class _ExitScan:
         return self.leaves_for_good(index, command)
 
 
-def _read_scopes(lines: List[str], scan: _ExitScan, skipped: Set[int]) -> List[bool]:
-    """Return the state after each line, reading SETLOCAL and ENDLOCAL in order."""
+def _setlocal_enables_delayed(segment: str, stack: List[bool]) -> bool:
+    """Return the delayed-expansion flag one SETLOCAL command pushes."""
+    lowered = segment.lower()
+    if "enabledelayedexpansion" in lowered:
+        return True
+    if "disabledelayedexpansion" in lowered:
+        return False
+    return stack[-1] if stack else False
+
+
+def _apply_one_scope_segment(
+    stack: List[bool], segment: str, *, pop_endlocal: bool
+) -> None:
+    """Push SETLOCAL or pop ENDLOCAL for one command on a line."""
+    words = segment.split()
+    if not words:
+        return
+    command = words[0].lower()
+    if command == "setlocal":
+        enabled = _setlocal_enables_delayed(segment, stack)
+        stack.append(enabled)
+        logger.debug("SETLOCAL delayed=%s from %s", enabled, segment.strip())
+        return
+    if command == "endlocal" and pop_endlocal and stack:
+        stack.pop()
+        logger.debug("ENDLOCAL delayed now %s", stack[-1] if stack else False)
+
+
+def _apply_scope_segments(stack: List[bool], line: str, *, pop_endlocal: bool) -> None:
+    """Apply SETLOCAL and ENDLOCAL in the order the line runs them."""
+    for segment in _command_segments(line):
+        _apply_one_scope_segment(stack, segment, pop_endlocal=pop_endlocal)
+
+
+def _read_scopes(
+    lines: List[str], scan: _ExitScan, skipped: Set[int]
+) -> Tuple[List[bool], List[List[bool]]]:
+    """Return the state after each line and the scope stack before each line.
+
+    A line runs SETLOCAL and ENDLOCAL in command order. ``setlocal
+    EnableDelayedExpansion & endlocal`` therefore leaves delayed expansion
+    off. An ENDLOCAL line in ``skipped`` does not pop, matching the lines
+    below a block that never falls through.
+    """
     stack: List[bool] = []
     state: List[bool] = []
+    before: List[List[bool]] = []
     for index, line in enumerate(lines):
-        if scan.sets[index]:
-            stripped = line.strip().lstrip("@").strip().lower()
-            if "enabledelayedexpansion" in stripped:
-                stack.append(True)
-            elif "disabledelayedexpansion" in stripped:
-                stack.append(False)
-            else:
-                stack.append(stack[-1] if stack else False)
-        elif scan.ends[index] and index not in skipped:
-            if stack:
-                stack.pop()
+        before.append(list(stack))
+        if scan.sets[index] or scan.ends[index]:
+            _apply_scope_segments(stack, line, pop_endlocal=index not in skipped)
         state.append(stack[-1] if stack else False)
-    return state
+    return state, before
+
+
+def _store_delayed_stacks(lines: List[str], before: List[List[bool]]) -> None:
+    """Remember the scope stack before each line for this lint pass."""
+    cache = _delayed_stack_cache_var.get()
+    if cache is None:
+        return
+    cache[id(lines)] = (lines, before)
+
+
+def _delayed_walk(lines: List[str]) -> Tuple[List[bool], List[List[bool]]]:
+    """Walk SETLOCAL and ENDLOCAL, including ENDLOCAL lines a block may skip."""
+    scan = _ExitScan(lines)
+    state, before = _read_scopes(lines, scan, set())
+    skipped = scan.skipped()
+    if not skipped:
+        return state, before
+    kept, kept_before = _read_scopes(lines, scan, skipped)
+    labels = [index for found in scan.labels.values() for index in found]
+    if all(kept[index] == state[index] for index in labels):
+        return kept, kept_before
+    return state, before
 
 
 def _build_delayed_expansion_state(lines: List[str]) -> List[bool]:
@@ -1212,14 +1497,8 @@ def _build_delayed_expansion_state(lines: List[str]) -> List[bool]:
     ``_ExitScan`` skips. Where a label then sees another state than with none
     skipped, a GOTO or CALL may reach it with the scope closed, so none is.
     """
-    scan = _ExitScan(lines)
-    state = _read_scopes(lines, scan, set())
-    skipped = scan.skipped()
-    if skipped:
-        kept = _read_scopes(lines, scan, skipped)
-        labels = [index for found in scan.labels.values() for index in found]
-        if all(kept[index] == state[index] for index in labels):
-            return kept
+    state, before = _delayed_walk(lines)
+    _store_delayed_stacks(lines, before)
     return state
 
 
@@ -1237,6 +1516,24 @@ def _delayed_expansion_active_at_line(lines: List[str], line_num: int) -> bool:
     if line_num < 1 or line_num > len(lines):
         return False
     return _delayed_expansion_state_for_lines(lines)[line_num - 1]
+
+
+def _delayed_stack_before_line(lines: List[str], line_num: int) -> List[bool]:
+    """Return a copy of the SETLOCAL stack before this 1-based line.
+
+    The top flag is the delayed-expansion state the first command on the
+    line sees. Later commands on that line are applied by the caller.
+    """
+    if line_num < 1 or line_num > len(lines):
+        return []
+    _delayed_expansion_state_for_lines(lines)
+    cache = _delayed_stack_cache_var.get()
+    if cache is not None:
+        cached = cache.get(id(lines))
+        if cached is not None and cached[0] is lines:
+            return list(cached[1][line_num - 1])
+    _state, before = _delayed_walk(lines)
+    return list(before[line_num - 1])
 
 
 def _analyze_script_structure(
