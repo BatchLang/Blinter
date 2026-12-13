@@ -82,6 +82,7 @@ if not exist "%BLINTER_DIR%" (
     echo.
     echo Checking User PATH for a leftover Blinter folder...
     echo.
+    goto :remove_from_path
 )
 
 REM Display current version if available
@@ -172,6 +173,7 @@ if !REMOVAL_FAILED! equ 1 (
 )
 
 REM Remove Blinter from PATH
+:remove_from_path
 echo.
 echo Removing Blinter from User PATH...
 echo.
@@ -193,10 +195,10 @@ if exist "!PS_REMOVE_PATH!" del /F /Q "!PS_REMOVE_PATH!" >nul 2>&1
 if exist "!PS_REMOVE_OUT!" del /F /Q "!PS_REMOVE_OUT!" >nul 2>&1
 
 REM Remove Blinter installation directory after file and PATH cleanup
-echo.
-echo Removing Blinter installation directory...
-echo.
 if exist "%BLINTER_DIR%" (
+    echo.
+    echo Removing Blinter installation directory...
+    echo.
     REM LINT:IGNORE SEC003
     rmdir /S /Q "%BLINTER_DIR%" >nul 2>&1
     if !errorlevel! equ 0 (

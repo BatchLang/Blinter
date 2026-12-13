@@ -6,6 +6,8 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ### Fixed
 
+- The release marker records the tag and the `x64` or `arm64` build. Installing the other build of the same tag replaces the binary, and a reinstall repairs PATH. The Windows installer stops the installed `blinter.exe` before replacing it
+- Uninstall still removes that folder from User PATH when the install directory is already gone, and empty PATH segments stay in place
 - E030 accepts one caret in `echo(`, `echo.`, `echo:` and `echo/` text, including inside a parenthesized block. cmd.exe prints the escaped character
 - E042 does not treat parentheses inside an IF command, such as `if 1 EQU 1 echo where (clause) get Name`, as a block. A `)` with text after a real IF or FOR group is still reported
 - E047 treats only the ECHO text as ECHO. A `)` after `|` or `&` on that line belongs to the following command
