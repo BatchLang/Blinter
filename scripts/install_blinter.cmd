@@ -216,7 +216,6 @@ if exist "%BLINTER_BIN%\blinter.exe" (
 )
 
 if exist "%BLINTER_RELEASE_FILE%" (
-    REM LINT:IGNORE SEC001
     set /p INSTALLED_RELEASE=<"%BLINTER_RELEASE_FILE%"
     if not "!INSTALLED_RELEASE!"=="" (
         if /i not "!INSTALLED_RELEASE:~0,1!"=="v" set "INSTALLED_RELEASE="
