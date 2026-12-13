@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "A ) inside an unclosed ECHO quote does not end the block (E047 negative)",
+  "lines": {},
+  "must_not": ["E047"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

@@ -502,12 +502,14 @@ def _set_a_operand_names(stripped: str) -> list[str]:
 
 
 def _outside_percent_expansions(text: str) -> str:
-    """Return ``text`` with ``%VAR%`` spans blanked out.
+    """Return ``text`` with ``%VAR%`` and ``!VAR!`` spans blanked out.
 
-    ``%name:~08,1%`` is substring syntax. The digits never reach SET /A as a
-    numeric literal.
+    ``%name:~08,1%`` and ``!name:~08,1!`` are substring syntax. The digits
+    never reach SET /A as a numeric literal. A lone ``!08`` stays, because
+    that bang is the NOT operator and ``08`` is still an octal token.
     """
-    return re.sub(r"%[^%\r\n]*%", " ", text)
+    blanked = re.sub(r"%[^%\r\n]*%", " ", text)
+    return re.sub(r"![^!\r\n]*!", " ", blanked)
 
 
 def _check_set_a_octal_literal(

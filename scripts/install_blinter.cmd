@@ -1,7 +1,7 @@
 @echo off
-setlocal enabledelayedexpansion
 REM cmd.exe stops finding labels in an LF-only script after about 12KB.
-REM Rewrite this file with CRLF and run that copy.
+REM Rewrite this file with CRLF and run that copy. This prefix has no SETLOCAL,
+REM so the copy can return PATH to the caller.
 if defined BLINTER_CRLF_REEXEC goto :blinter_crlf_ready
 set "BLINTER_CRLF_REEXEC=1"
 set "BLINTER_SELF=%~f0"
@@ -21,20 +21,21 @@ echo [System.IO.File]::WriteAllBytes($env:BLINTER_CRLF_COPY, $list.ToArray(^)^)
 echo exit 3
 ) > "%BLINTER_CRLF_PS%"
 PowerShell -NoProfile -ExecutionPolicy RemoteSigned -File "%BLINTER_CRLF_PS%"
-set "BLINTER_CRLF_PS_EXIT=!errorlevel!"
+set "BLINTER_CRLF_PS_EXIT=%errorlevel%"
 del /F /Q "%BLINTER_CRLF_PS%" >nul 2>&1
-if errorlevel 1 set "BLINTER_CRLF_PS_EXIT=!BLINTER_CRLF_PS_EXIT!"
-if !BLINTER_CRLF_PS_EXIT! equ 3 goto :blinter_crlf_reexec
-if !BLINTER_CRLF_PS_EXIT! neq 0 goto :blinter_crlf_failed
+if errorlevel 1 set "BLINTER_CRLF_PS_EXIT=%BLINTER_CRLF_PS_EXIT%"
+if "%BLINTER_CRLF_PS_EXIT%"=="3" goto :blinter_crlf_reexec
+if not "%BLINTER_CRLF_PS_EXIT%"=="0" goto :blinter_crlf_failed
 goto :blinter_crlf_ready
 
-REM Run the CRLF copy and return its exit code.
+REM Run the CRLF copy. Its own export updates PATH, then return its exit code.
 :blinter_crlf_reexec
-cmd /c call "%BLINTER_CRLF_COPY%" %*
-set "BLINTER_REEXEC_EXIT=!errorlevel!"
+REM LINT:IGNORE W033
+call "%BLINTER_CRLF_COPY%" %*
+set "BLINTER_REEXEC_EXIT=%errorlevel%"
 del /F /Q "%BLINTER_CRLF_COPY%" >nul 2>&1
-if errorlevel 1 set "BLINTER_REEXEC_EXIT=!BLINTER_REEXEC_EXIT!"
-exit /b !BLINTER_REEXEC_EXIT!
+if errorlevel 1 set "BLINTER_REEXEC_EXIT=%BLINTER_REEXEC_EXIT%"
+exit /b %BLINTER_REEXEC_EXIT%
 
 REM Stop when the line-ending rewrite fails.
 :blinter_crlf_failed
@@ -43,6 +44,7 @@ exit /b 1
 
 REM Line endings are safe for label lookup.
 :blinter_crlf_ready
+setlocal enabledelayedexpansion
 
 REM The architecture is optional. With no argument the build matches this PC. An
 REM x64 or arm64 argument overrides that, and any other argument downloads nothing.
@@ -194,6 +196,7 @@ if not exist "%BLINTER_BIN%" (
         echo Error code: !errorlevel!
         goto :error_exit
     )
+    set "BLINTER_CREATED_DIR=1"
 )
 
 REM Check current installation
@@ -229,7 +232,9 @@ if exist "%BLINTER_RELEASE_FILE%" (
             if /I "!INSTALLED_ARCH!"=="!BLINTER_ARCH!" (
                 echo Blinter !BLINTER_VERSION! is already installed and up to date.
                 call :repair_user_path
-                goto :end
+                set "BLINTER_END_EXIT=0"
+                if defined PATH_UPDATE_FAILED set "BLINTER_END_EXIT=1"
+                goto :export_path
             )
             if "!INSTALLED_ARCH!"=="" (
                 echo The release marker has no build. Reinstalling the !BLINTER_ARCH! build...
@@ -286,14 +291,15 @@ if !NEEDS_BACKUP! equ 1 (
     )
 )
 
-REM Download Blinter
+REM Download Blinter. One dropped connection used to end the install.
 echo Downloading Blinter !BLINTER_VERSION! from:
 echo !BLINTER_URL!
 echo.
-curl -fL --connect-timeout 30 --max-time 300 --proto =https --progress-bar -o "%BLINTER_TEMP%.zip" "!BLINTER_URL!" 2>&1
-if !errorlevel! neq 0 (
+set "DOWNLOAD_OK=0"
+for /L %%R in (1,1,3) do call :download_once %%R
+if !DOWNLOAD_OK! equ 0 (
     echo.
-    echo ERROR: Failed to download Blinter. Error code: !errorlevel!
+    echo ERROR: Failed to download Blinter.
     echo.
     echo This could be due to:
     echo - Network connectivity issues
@@ -358,6 +364,7 @@ REM replace is not blocked by a running blinter.exe.
 echo Installing Blinter executable...
 echo.
 if exist "%BLINTER_BIN%\blinter.exe" (
+    REM A running blinter.exe in this folder locks the file that copy replaces.
     echo Checking for a running Blinter...
     echo.
     set "PS_STOP_BLINTER=%BLINTER_TEMP%_stop.ps1"
@@ -384,6 +391,7 @@ if !errorlevel! neq 0 (
     echo Installation failed. Check if files are in use or if you have write permissions.
     goto :error_restore
 )
+set "BLINTER_COPIED_EXE=1"
 echo Installed blinter.exe
 
 REM Verify installation
@@ -412,31 +420,30 @@ if !errorlevel! neq 0 (
 )
 
 call :repair_user_path
+set "BLINTER_END_EXIT=0"
+if defined PATH_UPDATE_FAILED set "BLINTER_END_EXIT=1"
 
-REM Update PATH for current session
-set "PATH=%PATH%;%BLINTER_BIN%"
-
-REM The install folder is appended. Warn when an earlier PATH entry still wins.
-set "WHERE_TEMP=%TEMP%\blinter_where_%RANDOM%_%RANDOM%.txt"
-REM where.exe is how this installer sees which blinter.exe PATH will run.
-REM LINT:IGNORE W009
-where blinter > "!WHERE_TEMP!" 2>nul
-set "FIRST_BLINTER="
-for /f "usebackq delims=" %%p in ("!WHERE_TEMP!") do (
-    if not defined FIRST_BLINTER set "FIRST_BLINTER=%%p"
+REM The session PATH is applied later, with delayed expansion off.
+set "BLINTER_PATH_CMD=%TEMP%\blinter_path_%RANDOM%_%RANDOM%.cmd"
+set "BLINTER_WHERE_WARN=%TEMP%\blinter_where_%RANDOM%_%RANDOM%.txt"
+set "PS_SESSION_PATH=%BLINTER_TEMP%_session_path.ps1"
+call :write_session_path_script
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File "!PS_SESSION_PATH!" 2>&1
+set "BLINTER_SESSION_EXIT=!errorlevel!"
+if exist "!PS_SESSION_PATH!" del /F /Q "!PS_SESSION_PATH!" >nul 2>&1
+if errorlevel 1 set "BLINTER_SESSION_EXIT=!BLINTER_SESSION_EXIT!"
+if !BLINTER_SESSION_EXIT! neq 0 (
+    if exist "!BLINTER_PATH_CMD!" del /F /Q "!BLINTER_PATH_CMD!" >nul 2>&1
+    set "BLINTER_PATH_CMD="
+    set "BLINTER_END_EXIT=1"
 )
-if exist "!WHERE_TEMP!" del /F /Q "!WHERE_TEMP!" >nul 2>&1
-REM Compare the first PATH match with the executable just installed.
-if defined FIRST_BLINTER (
-    if /I not "!FIRST_BLINTER!"=="!BLINTER_BIN!\blinter.exe" (
-        echo.
-        echo WARNING: Another blinter is earlier on PATH and will run instead:
-        echo !FIRST_BLINTER!
-        echo The standalone folder was appended and will not win:
-        echo !BLINTER_BIN!
-        echo.
-    )
+if defined BLINTER_PATH_CMD if exist "!BLINTER_WHERE_WARN!" (
+    echo.
+    REM LINT:IGNORE P014
+    type "!BLINTER_WHERE_WARN!"
+    echo.
 )
+if exist "!BLINTER_WHERE_WARN!" del /F /Q "!BLINTER_WHERE_WARN!" >nul 2>&1
 
 REM Success! Clean up temporary files and backup
 call :cleanup
@@ -444,16 +451,26 @@ REM LINT:IGNORE SEC003
 if exist "%BLINTER_BACKUP%" rmdir /S /Q "%BLINTER_BACKUP%" >nul 2>&1
 
 echo.
-echo +============================================================+
-echo + SUCCESS: Blinter !BLINTER_VERSION! installed successfully^^! +
-echo +============================================================+
+if defined PATH_UPDATE_FAILED (
+    echo WARNING: Blinter !BLINTER_VERSION! is installed, but User PATH was not updated.
+    echo.
+) else if not defined BLINTER_PATH_CMD (
+    echo WARNING: Blinter !BLINTER_VERSION! is installed, but this session's PATH was not updated.
+    echo.
+) else (
+    echo +============================================================+
+    echo + SUCCESS: Blinter !BLINTER_VERSION! installed successfully^^! +
+    echo +============================================================+
+    echo.
+)
+echo Installation directory: !BLINTER_BIN!
 echo.
-echo Installation directory: %BLINTER_BIN%
-echo.
-echo Note: You may need to restart your terminal or IDE to use Blinter commands.
-echo In the current session, Blinter commands should already be available.
-echo.
-goto :end
+if defined BLINTER_PATH_CMD (
+    echo Note: You may need to restart your terminal or IDE to use Blinter commands.
+    echo In the current session, Blinter commands should already be available.
+    echo.
+)
+goto :export_path
 
 REM Write PowerShell script to fetch latest release URL and tag.
 REM ProgressPreference stays silent: Windows PowerShell 5.1's progress UI throws
@@ -606,7 +623,7 @@ echo             break
 echo         }
 echo     }
 echo     if (-not $alreadyPresent^) {
-echo         if (-not $path^) { $newPath = $binPath } else { $newPath = $path.TrimEnd(';'^) + ';' + $binPath }
+echo         if (-not $path^) { $newPath = $binPath } else { $newPath = $path + ';' + $binPath }
 echo         if ($kindName -eq 'ExpandString' -and $key^) {
 echo             $key.SetValue('Path', $newPath, [Microsoft.Win32.RegistryValueKind]::ExpandString^)
 echo             Send-BlinterSettingChange
@@ -630,6 +647,58 @@ echo }
 ) > "!PS_UPDATE_PATH!"
 exit /b 0
 
+REM Write the cmd line that appends the install folder to the session PATH.
+:write_session_path_script
+(
+echo #Requires -Version 5.1
+echo $ErrorActionPreference = 'Stop'
+echo $bin = [string]$env:BLINTER_BIN
+echo $path = [string][Environment]::GetEnvironmentVariable('Path', 'Process'^)
+echo if ([string]::IsNullOrEmpty($path^)^) {
+echo     $new = $bin
+echo } else {
+echo     $new = $path + ';' + $bin
+echo }
+echo $quote = [char]34
+echo $percent = [char]37
+echo if ($new.IndexOf($quote^) -ge 0^) { exit 2 }
+echo if ($new.IndexOf([char]10^) -ge 0^) { exit 2 }
+echo if ($new.IndexOf([char]13^) -ge 0^) { exit 2 }
+echo $doubled = [string]$percent + [string]$percent
+echo $escaped = $new.Replace([string]$percent, $doubled^)
+echo $line = 'set "PATH=' + $escaped + '"'
+echo if ($line.Length -gt (8 * 1000^)^) { exit 2 }
+echo $codePage = [Console]::OutputEncoding.CodePage
+echo if ($codePage -lt 1^) {
+echo     $codePage = [System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage
+echo }
+echo $encoding = [System.Text.Encoding]::GetEncoding($codePage^)
+echo $prefix = "@echo off`r`n"
+echo $payload = $prefix + $line + "`r`n"
+echo $encoded = $encoding.GetBytes($payload^)
+echo if ($encoding.GetString($encoded^) -ne $payload^) { exit 2 }
+echo [System.IO.File]::WriteAllBytes([string]$env:BLINTER_PATH_CMD, $encoded^)
+echo $env:Path = $new
+echo $whereExe = Join-Path $env:SystemRoot 'System32\where.exe'
+echo $cmdExe = Join-Path $env:SystemRoot 'System32\cmd.exe'
+echo $rawWhere = ^& $cmdExe /d /c "`"$whereExe`" blinter 2>nul"
+echo $found = @($rawWhere ^| Where-Object { $_ }^)
+echo $first = ''
+echo if ($found.Count -gt 0^) { $first = [string]$found[0] }
+echo $target = Join-Path $bin 'blinter.exe'
+echo if ($first -and ($first -ine $target^)^) {
+echo     $warning = 'WARNING: Another blinter is earlier on PATH and will run instead:'
+echo     $warning = $warning + "`r`n" + $first
+echo     $warning = $warning + "`r`n" + 'The standalone folder was appended and will not win:'
+echo     $warning = $warning + "`r`n" + $bin + "`r`n"
+echo     $warnBytes = $encoding.GetBytes($warning^)
+echo     if ($encoding.GetString($warnBytes^) -ne $warning^) { exit 2 }
+echo     [System.IO.File]::WriteAllBytes([string]$env:BLINTER_WHERE_WARN, $warnBytes^)
+echo }
+echo exit 0
+) > "!PS_SESSION_PATH!"
+exit /b 0
+
 REM Add the install folder to User PATH when it is missing.
 :repair_user_path
 echo.
@@ -642,6 +711,7 @@ if !errorlevel! neq 0 (
     echo WARNING: Failed to update User PATH environment variable.
     echo You may need to manually add %BLINTER_BIN% to your PATH.
     echo.
+    set PATH_UPDATE_FAILED=1
 )
 if exist "!PS_UPDATE_PATH!" del /F /Q "!PS_UPDATE_PATH!" >nul 2>&1
 exit /b 0
@@ -667,6 +737,30 @@ echo     }
 echo }
 echo exit 0
 ) > "!PS_STOP_BLINTER!"
+exit /b 0
+
+REM Try the download once. The caller repeats this three times.
+:download_once
+if !DOWNLOAD_OK! equ 1 exit /b 0
+curl -fL --connect-timeout 30 --max-time 300 --proto =https --progress-bar -o "%BLINTER_TEMP%.zip" "!BLINTER_URL!" 2>&1
+if !errorlevel! equ 0 (
+    set "DOWNLOAD_OK=1"
+    exit /b 0
+)
+if exist "%BLINTER_TEMP%.zip" del /F /Q "%BLINTER_TEMP%.zip" >nul 2>&1
+if "%~1"=="3" exit /b 1
+echo Download failed. Retrying...
+echo.
+exit /b 1
+
+REM Delete folders this run created when a failed install left them empty.
+:remove_empty_install_dirs
+set "BIN_NONEMPTY="
+for /f "delims=" %%F in ('dir /a /b "%BLINTER_BIN%" 2^>nul') do set "BIN_NONEMPTY=1"
+if not defined BIN_NONEMPTY rmdir "%BLINTER_BIN%" >nul 2>&1
+set "DIR_NONEMPTY="
+for /f "delims=" %%F in ('dir /a /b "%BLINTER_DIR%" 2^>nul') do set "DIR_NONEMPTY=1"
+if not defined DIR_NONEMPTY rmdir "%BLINTER_DIR%" >nul 2>&1
 exit /b 0
 
 REM Subroutine: remove temporary install files and helper scripts
@@ -713,7 +807,10 @@ if !NEEDS_BACKUP! equ 1 (
             echo.
         )
     )
+) else if defined BLINTER_COPIED_EXE (
+    if exist "%BLINTER_BIN%\blinter.exe" del /F /Q "%BLINTER_BIN%\blinter.exe" >nul 2>&1
 )
+if defined BLINTER_CREATED_DIR call :remove_empty_install_dirs
 call :cleanup
 REM LINT:IGNORE SEC003
 if exist "%BLINTER_BACKUP%" rmdir /S /Q "%BLINTER_BACKUP%" >nul 2>&1
@@ -732,7 +829,17 @@ timeout /t 5 /nobreak
 endlocal
 exit /b 1
 
-REM Successful completion
-:end
-endlocal & set "PATH=%PATH%"
-exit /b 0
+REM Return PATH when this run appended the install folder. Otherwise restore it.
+:export_path
+if not defined BLINTER_PATH_CMD goto :export_plain
+REM LINT:IGNORE P024
+setlocal DisableDelayedExpansion
+REM LINT:IGNORE W033
+call "%BLINTER_PATH_CMD%"
+del /F /Q "%BLINTER_PATH_CMD%" >nul 2>&1
+if errorlevel 1 set "BLINTER_END_EXIT=%BLINTER_END_EXIT%"
+endlocal & endlocal & set "PATH=%PATH%" & exit /b %BLINTER_END_EXIT%
+
+:export_plain
+endlocal & exit /b %BLINTER_END_EXIT%
+

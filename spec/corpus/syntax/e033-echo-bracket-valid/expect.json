@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "echo[100%% prints one percent (E033 negative)",
+  "lines": {},
+  "must_not": [
+    "E033"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

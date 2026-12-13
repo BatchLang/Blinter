@@ -18,6 +18,7 @@ from blinter.checkers.globals import _check_cmd_case_consistency
 from blinter import lint_batch_file
 from blinter.parsing.structure import (
     _block_paren_delta,
+    _command_word_follows_text,
     _paren_depth_deltas,
     _ParenScan,
 )
@@ -401,6 +402,8 @@ def _paren_opens_block_definition(command: str) -> bool:
         tail = command[match.end() :].strip()
         if tail and tail.split(None, 1)[0].lower() in {"echo", "rem"}:
             return False
+    if _command_word_follows_text(command):
+        return False
     tokens = {token.lower() for token in command.split()}
     return bool(tokens & _PAREN_OPEN_KEYWORDS)
 
@@ -473,7 +476,12 @@ def test_block_paren_delta_known_lines() -> None:
         "a(do(": 0,
         "for %%a in (1) do (": 1,
         "for %%a in (1) do echo (": 0,
+        "for %%a in (1) do set x=(": 0,
+        "if 1==1 echo (": 0,
         "if 1==1 (echo hi)": 0,
+        "if (a)==(a) (": 1,
+        "if (1==1) echo": 0,
+        "if 1==1 if 2==2 (": 1,
         "((": 2,
         "()": 0,
         "echo off & (": 1,

@@ -70,7 +70,7 @@ flowchart BT
 
 1. **Input** — `read_file_with_encoding` reads the batch file; encoding is detected via `charset_normalizer` with fallbacks.
 2. **Structure** — Labels, SET variables, delayed expansion, command starts, and embedded script blocks are analyzed.
-3. **Checkers** — Line and global rules run via `orchestration._process_file_checks`.
+3. **Checkers** — `lint_batch_file` applies overlong-line, line-ending, global style, label, and additional global checks itself. The other line and global rules run via `orchestration._process_file_checks`.
 4. **Filter** — `BlinterConfig`, inline `REM LINT:IGNORE` comments (ASCII case-insensitive), and severity filters apply.
 5. **Baseline** — When the CLI is given `--baseline`, `baseline.py` hides findings the file accepts and reports entries that no longer match. `--update-baseline` rewrites the file from the current findings and keeps entries for files that were not scanned.
 6. **Output** — `LintIssue` list returned to library callers, or formatted by the CLI as human-readable text (`output/formatters.py`), structured JSON (`output/json_formatter.py` via `--format json` / `--output`), or SARIF 2.1.0 (`output/sarif_formatter.py` via `--format sarif`). JSON adds `baselined_issues` and `stale_baseline_entries` when a baseline is used.
@@ -143,7 +143,7 @@ In text mode, a run where every file fails to read exits 1 without a JSON or SAR
 | ANTLR grammar, expansion rules, command catalog, cmd-help | [`vendor/batch-spec`](https://github.com/BatchLang/Blinter/blob/main/vendor/batch-spec) ([`BatchLang/batch-spec`](https://github.com/BatchLang/batch-spec), pinned in [`spec/batch-spec.lock`](https://github.com/BatchLang/Blinter/blob/main/spec/batch-spec.lock)) |
 | [`spec/data/rules.yaml`](https://github.com/BatchLang/Blinter/blob/main/spec/data/rules.yaml) | Rule catalog (`checker: regex`; see `RULE_COUNT`) |
 | [`spec/data/commands-linter.yaml`](https://github.com/BatchLang/Blinter/blob/main/spec/data/commands-linter.yaml) | Security/style command policy (merged with batch-spec `commands.yaml` for `patterns.py`; pins W009 `older_windows_commands`) |
-| [`spec/corpus/`](https://github.com/BatchLang/Blinter/blob/main/spec/corpus/) | 713 committed fixtures + `expect.json` oracles |
+| [`spec/corpus/`](https://github.com/BatchLang/Blinter/blob/main/spec/corpus/) | 744 committed fixtures + `expect.json` oracles |
 | [`spec/audit/`](https://github.com/BatchLang/Blinter/blob/main/spec/audit/) | Reference matrix and audit baselines |
 
 Clone with `git clone --recurse-submodules` or run `git submodule update --init --recursive` after checkout.
@@ -179,6 +179,8 @@ The scaling checks in the same test module still run there.
 
 GitHub Actions compiles a Nuitka `--mode=onefile` binary via [`scripts/build_exe.py`](https://github.com/BatchLang/Blinter/blob/main/scripts/build_exe.py). The compile jobs are `test-windows-exe` and `test-unix-exe`. Release jobs only package those smoke-tested binaries; they do not run Nuitka again.
 
+Those jobs create the build environment with [`scripts/install_nuitka_venv.py`](https://github.com/BatchLang/Blinter/blob/main/scripts/install_nuitka_venv.py). Its Python is `UV_PYTHON`, which `setup-uv` sets from the job's `python-version`.
+
 Windows uses `--msvc=latest` (Visual Studio 2022 / MSVC 14.3+, required for Python 3.14).
 `windows-latest` produces the **Windows x64** executable, and `windows-11-arm` produces the **Windows ARM64** executable.
 The x64 build also runs on Windows 11 ARM64 through Prism emulation. There is no 32-bit build.
@@ -192,6 +194,7 @@ Nuitka's ad-hoc signature is enough to launch on Apple Silicon; a browser downlo
 There is no universal macOS binary.
 
 The exe venv installs `charset-normalizer` with `--no-binary` so Nuitka compiles the pure-Python package into the binary.
+Charset detection's binary search is the pure-Python `bisect` module, which Nuitka compiles into the binary.
 CPython still ships native extensions (`python314.dll`, `unicodedata.pyd`, and similar).
 The bootstrap extracts them to `{CACHE_DIR}/{COMPANY}/{PRODUCT}/{VERSION}` (`%LOCALAPPDATA%\BatchLang\Blinter\<version>\` on Windows, `~/.cache/BatchLang/Blinter/<version>` on Linux, and `~/Library/Caches/BatchLang/Blinter/<version>` on macOS) and loads them from disk.
 `--file-version` and `--product-version` are passed on every OS so `{VERSION}` is set.

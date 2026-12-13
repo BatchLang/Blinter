@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "echo[ prints its text, so a percent is E033",
+  "lines": {
+    "2": [
+      "E033"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E033"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

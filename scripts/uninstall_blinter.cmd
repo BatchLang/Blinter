@@ -76,6 +76,7 @@ echo.
 
 REM A missing folder can still leave the bin directory on User PATH.
 set FILES_FOUND=0
+set REMOVAL_FAILED=0
 if exist "%BLINTER_DIR%" set FILES_FOUND=1
 if not exist "%BLINTER_DIR%" (
     echo Blinter installation not found at: %BLINTER_DIR%
@@ -184,12 +185,14 @@ call :write_remove_path_script
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File "!PS_REMOVE_PATH!" > "!PS_REMOVE_OUT!" 2>&1
 set "PS_REMOVE_EXIT=!errorlevel!"
 if exist "!PS_REMOVE_OUT!" type "!PS_REMOVE_OUT!"
+REM LINT:IGNORE W011
 findstr /C:"Blinter removed from User PATH" "!PS_REMOVE_OUT!" >nul 2>&1
 if not errorlevel 1 set PATH_REMOVED=1
 if !PS_REMOVE_EXIT! neq 0 (
     echo WARNING: Failed to remove Blinter from User PATH.
     echo You may need to manually remove it from your environment variables.
     echo.
+    set REMOVAL_FAILED=1
 )
 if exist "!PS_REMOVE_PATH!" del /F /Q "!PS_REMOVE_PATH!" >nul 2>&1
 if exist "!PS_REMOVE_OUT!" del /F /Q "!PS_REMOVE_OUT!" >nul 2>&1
@@ -215,7 +218,7 @@ if exist "%BLINTER_DIR%" (
 )
 
 REM Display final status
-if !FILES_FOUND! equ 0 if !PATH_REMOVED! equ 0 (
+if !FILES_FOUND! equ 0 if !PATH_REMOVED! equ 0 if !REMOVAL_FAILED! equ 0 (
     echo Nothing to uninstall.
     echo.
     goto :end
@@ -317,8 +320,26 @@ echo         exit 0
 echo     }
 echo     $pathArray = @($path -split ';'^)
 echo     if ($pathArray -contains $binPath^) {
-echo         $newPath = (@($pathArray ^| Where-Object { $_ -ne $binPath }^) -join ';'^)
-echo         if ($kindName -eq 'ExpandString' -and $key^) {
+echo         $kept = @($pathArray ^| Where-Object { $_ -ne $binPath }^)
+echo         $newPath = ($kept -join ';'^)
+echo         $emptyLeft = $false
+echo         foreach ($segment in $kept^) {
+echo             if ($segment -eq ''^) { $emptyLeft = $true }
+echo         }
+echo         if ($emptyLeft -and [string]::IsNullOrEmpty($newPath^)^) {
+echo             if ($env:BLINTER_PATH_TEST_MODE -eq '1'^) {
+echo                 $env:BLINTER_TEST_USER_PATH = ''
+echo             } elseif ($key^) {
+echo                 $valueKind = [Microsoft.Win32.RegistryValueKind]::String
+echo                 if ($kindName -eq 'ExpandString'^) {
+echo                     $valueKind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+echo                 }
+echo                 $key.SetValue('Path', '', $valueKind^)
+echo                 Send-BlinterSettingChange
+echo             } else {
+echo                 [Environment]::SetEnvironmentVariable('Path', $newPath, 'User'^)
+echo             }
+echo         } elseif ($kindName -eq 'ExpandString' -and $key^) {
 echo             $key.SetValue('Path', $newPath, [Microsoft.Win32.RegistryValueKind]::ExpandString^)
 echo             Send-BlinterSettingChange
 echo         } else {
@@ -355,3 +376,4 @@ REM Successful completion
 :end
 endlocal
 exit /b 0
+

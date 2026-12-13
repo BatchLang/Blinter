@@ -1,0 +1,14 @@
+{
+  "config": {},
+  "description": "A quoted caret before the closing quote is still one echo inside the group",
+  "lines": {},
+  "must_not": [
+    "E042",
+    "E009"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -537,8 +537,8 @@ The `blinter` CLI exit codes:
 
 | Code | Meaning |
 |------|---------|
-| **0** | Success: no findings at or above the failure threshold, and every discovered primary file was processed |
-| **1** | Lint failure: any finding at or above the failure threshold, stale baseline entries, CLI/path errors, no processable files, any skipped primary target files, or all discovered files failed to read |
+| **0** | Success: no findings at or above the failure threshold, every discovered primary file was processed, and no followed script failed to read |
+| **1** | Lint failure: any finding at or above the failure threshold, stale baseline entries, CLI/path errors, no processable files, any skipped primary target, a followed script that could not be read, or all discovered files failed to read |
 | **2** | Unexpected internal error |
 
 The default threshold is Security, so Error and Security findings are fatal and Warning, Performance, and Style findings are not. `--fail-on` or `fail_on` in `blinter.ini` changes that threshold. `none` never fails because of findings.
@@ -546,7 +546,7 @@ The default threshold is Security, so Error and Security findings are fatal and 
 Details that matter in CI:
 
 - The threshold is a ranking, not a set. From most to least severe it is Error, Security, Warning, Performance, Style, so `--fail-on error` fails only on Error findings and ignores Security findings.
-- Only the files you pass (or discover in a directory) decide the exit code. With `--follow-calls`, findings in called scripts are still reported in the text, JSON, and SARIF output, but they never change the exit code.
+- Only findings in the files you pass (or discover in a directory) change the exit code. With `--follow-calls`, findings in a called script that was read are still reported in the text, JSON, and SARIF output, but they never change the exit code. A followed script that cannot be read is skipped and the run exits 1.
 - With the default text output, a run where every file fails to read exits 1 without writing a JSON or SARIF document. Use `--format json` or `--format sarif` when a pipeline needs a report even for failed runs. A SARIF report from a run that skipped files records them as error notifications and sets `executionSuccessful` to `false`.
 - Stale baseline entries exit 1 but are not part of the SARIF output. Read them from the text or JSON report.
 

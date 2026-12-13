@@ -7,6 +7,7 @@ from typing import (
 )
 
 from blinter.checkers.cmd_extended import check_sec001_same_line
+from blinter.checkers.globals.label_flow import line_continues_previous_command
 from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import (
@@ -171,6 +172,29 @@ def _check_sec002_unquoted_set(stripped: str, line_num: int) -> Optional[LintIss
     )
 
 
+_SEC003_TEXT_COMMANDS = frozenset({"echo", "rem", "set"})
+
+
+def _sec003_command_name(segment: str) -> str:
+    """Return the command word, ignoring a leading ``@``."""
+    tokens = segment.split()
+    if not tokens:
+        return ""
+    return tokens[0].lstrip("@").lower()
+
+
+def _sec003_segment_is_text(segment: str) -> bool:
+    """Return True when the segment cannot run DEL, SHUTDOWN, or FORMAT.
+
+    ``set msg=do not del *.*`` stores text. ``echo`del *.*`` is one command
+    name. ``START SHUTDOWN -s`` still runs SHUTDOWN.
+    """
+    name = _sec003_command_name(segment)
+    if not name or "`" in name:
+        return True
+    return name in _SEC003_TEXT_COMMANDS
+
+
 def _sec003_match(text: str, line_num: int) -> Optional[LintIssue]:
     """Return SEC003 when ``text`` is a dangerous command."""
     for pattern, rule_code in DANGEROUS_COMMAND_PATTERNS:
@@ -184,16 +208,24 @@ def _sec003_match(text: str, line_num: int) -> Optional[LintIssue]:
 
 
 def _check_sec003_dangerous_commands(
-    line: str, stripped: str, line_num: int
+    line: str,
+    stripped: str,
+    line_num: int,
+    lines: Optional[List[str]] = None,
 ) -> Optional[LintIssue]:
     """SEC003: Dangerous command without confirmation.
 
     ECHO, SET, and ``IF DEFINED`` make their own text safe. A later command
-    on the same line, after ``&``, still runs.
+    on the same line, after ``&``, still runs. A caret continuation is not a
+    new command unless the joined prefix ended in ``&``, ``&&``, or ``||``.
     """
+    if line_continues_previous_command(lines, line_num):
+        return None
     segments = _command_segments(line)
     if segments:
         for segment in segments:
+            if _sec003_segment_is_text(segment):
+                continue
             issue = _sec003_match(segment, line_num)
             if issue is not None:
                 logger.debug("SEC003 on a later command segment: %s", segment)
@@ -222,7 +254,10 @@ def _check_sec003_where_substitution(
 
 
 def _check_input_validation_sec(
-    line: str, line_num: int, stripped: str
+    line: str,
+    line_num: int,
+    stripped: str,
+    lines: Optional[List[str]] = None,
 ) -> List[LintIssue]:
     """Check for input validation and command security issues (SEC001-SEC003)."""
     issues: List[LintIssue] = []
@@ -232,7 +267,7 @@ def _check_input_validation_sec(
     sec002 = _check_sec002_unquoted_set(stripped, line_num)
     if sec002 is not None:
         issues.append(sec002)
-    sec003 = _check_sec003_dangerous_commands(line, stripped, line_num)
+    sec003 = _check_sec003_dangerous_commands(line, stripped, line_num, lines)
     if sec003 is not None:
         issues.append(sec003)
     if not _is_comment_line(line):
@@ -524,7 +559,7 @@ def _check_security_issues(
     stripped = line.strip()
 
     # Check different categories of security issues
-    issues.extend(_check_input_validation_sec(line, line_num, stripped))
+    issues.extend(_check_input_validation_sec(line, line_num, stripped, lines))
     issues.extend(_check_privilege_security(stripped, line_num, lines=lines, line=line))
     issues.extend(_check_path_security(line, stripped, line_num))
     issues.extend(_check_info_disclosure_sec(line, stripped, line_num))

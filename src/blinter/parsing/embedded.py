@@ -71,6 +71,7 @@ _PS_BLOCK_START_RE = re.compile(
 )
 _PS_SCOPE_VAR_RE = re.compile(r"\$\w+:\w+")
 _PS_DOLLAR_RE = re.compile(r"\$\w+")
+_PS_HERE_OPEN_RE = re.compile(r"""@(['"])\s*$""")
 
 
 def _powershell_starts_block(stripped: str) -> bool:
@@ -89,6 +90,20 @@ def _powershell_starts_block(stripped: str) -> bool:
     if re.match(r"param\s*\(", stripped, re.IGNORECASE):
         return True
     return _PS_CMDLET_RE.search(stripped) is not None
+
+
+def _powershell_here_quote(stripped: str) -> str:
+    """Return the quote of a here-string opener at the end of the line.
+
+    ``echo @'`` stays batch. ``$src = @'`` and ``$src = @"`` open a string
+    whose body is data until a line that is only the matching closer.
+    """
+    if _ECHO_COMMAND_RE.match(stripped):
+        return ""
+    match = _PS_HERE_OPEN_RE.search(stripped)
+    if match is None:
+        return ""
+    return match.group(1)
 
 
 def _powershell_continues_block(stripped: str) -> bool:
@@ -416,11 +431,20 @@ def _detect_embedded_script_blocks(  # pylint: disable=too-many-locals
     skip_lines: Set[int] = set()
     block_states = _empty_block_states()
     in_powershell_heredoc = False
+    here_quote = ""
     block_start_line = 0
     last_label_line = 0
 
     for i, line in enumerate(lines, start=1):
         stripped = line.strip()
+
+        # A PowerShell here-string body is data, including lines that look like
+        # batch ``if`` or ``::`` remarks. The closer is a line that is only '@.
+        if here_quote:
+            skip_lines.add(i)
+            if stripped == f"{here_quote}@":
+                here_quote = ""
+            continue
 
         # Skip empty lines and batch comments
         if (
@@ -462,6 +486,8 @@ def _detect_embedded_script_blocks(  # pylint: disable=too-many-locals
                 skip_lines,
             )
         )
+        if block_states.get("powershell") and not here_quote:
+            here_quote = _powershell_here_quote(stripped)
         if should_continue:
             continue
 

@@ -24,6 +24,12 @@ _JUMP_TOKEN_ENDS = frozenset(" \t,;=&|<>")
 _REM_SCAN_BREAKS = frozenset(' \t&|()<>"')
 _IF_UNARY_PREDICATES = frozenset({"defined", "exist", "errorlevel", "cmdextversion"})
 _IF_COMPARISON_OPERATORS = frozenset({"==", "equ", "neq", "lss", "leq", "gtr", "geq"})
+# Space, tab, and these marks separate ECHO from its text. echo[100% prints 100.
+_ECHO_SEPARATORS = " \t.:(/[]+=,;\\"
+# rem= rem, rem; and rem( remark out the rest of the line, so a caret does not
+# join and & does not run. rem. rem/ rem: rem[ rem] rem+ and rem\ stop at &.
+_REM_FULL_LINE_GLUE = frozenset("=,;(")
+_GLUED_REM_START = re.compile(r"^@?\s*rem[./:\[\]+\\]", re.IGNORECASE)
 _SEGMENT_PREFIXES = frozenset({"do", "else"})
 _NON_COMMAND_STARTERS = frozenset({"echo", "rem"})
 _COMMENT_TEXT_RE = re.compile(r"^@?(?:rem(?:\s|$)|::)", re.IGNORECASE)
@@ -113,6 +119,22 @@ def caret_joins_next_physical_line(
         logger.debug("REM remark does not continue the line: %s", text.strip())
         return False
     return True
+
+
+def line_continues_glued_rem(lines: List[str], line_num: int) -> bool:
+    """Return True when ``line_num`` is swallowed by a prior ``rem.`` form.
+
+    ``rem. note ^`` joins the next physical line into the remark. ``rem note ^``
+    and ``echo hi ^`` do not. ``line_num`` is 1-based.
+    """
+    if line_num < 2 or line_num > len(lines):
+        return False
+    index = line_num - 2
+    if not caret_joins_next_physical_line(lines[index]):
+        return False
+    while index > 0 and caret_joins_next_physical_line(lines[index - 1]):
+        index -= 1
+    return _GLUED_REM_START.match(lines[index].lstrip()) is not None
 
 
 def _double_quote_open_at_end(text: str) -> bool:
@@ -416,12 +438,16 @@ def _step_rem_for(text: str, index: int) -> tuple[int, bool, bool, bool]:
 
 
 def _is_rem_token(token: str) -> bool:
-    """Return True when ``token`` is the REM verb, not a longer command name."""
+    """Return True when ``token`` remarks out the rest of the physical line.
+
+    ``rem.`` and ``rem/`` are REM only until the next separator, so they are
+    not this token. ``rem=`` and ``rem,`` are.
+    """
     if len(token) < 3 or token[:3] != "rem":
         return False
     if len(token) == 3:
         return True
-    return not (token[3].isalnum() or token[3] == "_")
+    return token[3] in _REM_FULL_LINE_GLUE
 
 
 def _read_scan_token(text: str, index: int) -> tuple[str, int]:
@@ -466,21 +492,50 @@ def _skip_redirect_target(text: str, index: int) -> int:
     return index
 
 
+def _skip_if_spaces(text: str, index: int) -> int:
+    """Return the index after spaces and tabs."""
+    while index < len(text) and text[index] in " \t":
+        index += 1
+    return index
+
+
+def _if_operand_end(text: str, index: int) -> int:
+    """Return the index after one IF operand, including parentheses.
+
+    ``==`` ends the left operand, so ``(a)==(a)`` is two operands. A space
+    or a command separator ends the operand as well.
+    """
+    index = _skip_if_spaces(text, index)
+    length = len(text)
+    while index < length and text[index] not in " \t&|<>":
+        if text.startswith("==", index):
+            return index
+        if text[index] == "^" and index + 1 < length:
+            index += 2
+            continue
+        index += 1
+    return index
+
+
+def _if_word_at(text: str, index: int) -> tuple[str, int]:
+    """Return the next IF word and the index after it."""
+    start = _skip_if_spaces(text, index)
+    end = _if_operand_end(text, start)
+    return text[start:end], end
+
+
 def _after_if_condition(text: str, index: int) -> int:
     """Return the index of the command after an IF condition."""
-    token, index = _read_scan_token_ws(text, index)
+    token, index = _if_word_at(text, index)
     while token.lower() in {"/i", "not"}:
-        token, index = _read_scan_token_ws(text, index)
-    lowered = token.lower()
-    if lowered in _IF_UNARY_PREDICATES:
-        _operand, index = _read_scan_token_ws(text, index)
-        return index
-    if "==" in lowered and lowered != "==":
-        return index
-    operator, after_operator = _read_scan_token_ws(text, index)
+        token, index = _if_word_at(text, index)
+    if token.lower() in _IF_UNARY_PREDICATES:
+        return _if_operand_end(text, index)
+    if text.startswith("==", index):
+        return _if_operand_end(text, index + 2)
+    operator, after_operator = _if_word_at(text, index)
     if operator.lower() in _IF_COMPARISON_OPERATORS:
-        _right, index = _read_scan_token_ws(text, after_operator)
-        return index
+        return _if_operand_end(text, after_operator)
     return index
 
 
@@ -492,11 +547,29 @@ def _read_scan_token_ws(text: str, index: int) -> tuple[str, int]:
 
 
 def _after_for_do(text: str, index: int) -> int | None:
-    """Return the index after FOR's DO, outside the IN parentheses."""
+    """Return the index after FOR's DO, outside the IN parentheses.
+
+    A quoted ``) do`` inside the set is a value. The DO keyword is the one
+    after the closing quote.
+    """
     depth = 0
+    quote = False
     cursor = index
-    while cursor < len(text):
+    length = len(text)
+    while cursor < length:
         char = text[cursor]
+        if quote:
+            if char == '"':
+                quote = False
+            cursor += 1
+            continue
+        if char == "^" and cursor + 1 < length:
+            cursor += 2
+            continue
+        if char == '"':
+            quote = True
+            cursor += 1
+            continue
         if char == "(":
             depth += 1
             cursor += 1
@@ -524,9 +597,9 @@ def _scan_word_at(text: str, index: int, word: str) -> bool:
 def _is_echo_statement(stripped: str) -> bool:
     """Return True when the line is an ECHO output statement.
 
-    cmd.exe treats space, tab, ``:``, ``.``, ``/`` and ``(`` as the separator
-    between ECHO and its text, so ``echo.exe`` prints ``exe``. ``echo-tool``
-    is a different command name.
+    cmd.exe treats space, tab, and ``.:/([]+=,;\\`` as the separator between
+    ECHO and its text, so ``echo[100%`` prints ``100``. ``echo-tool`` is a
+    different command name.
     """
     lowered = stripped.lower()
     if lowered.startswith("@"):
@@ -535,7 +608,7 @@ def _is_echo_statement(stripped: str) -> bool:
         return False
     if len(lowered) == 4:
         return True
-    return lowered[4] in " \t.:(/"
+    return lowered[4] in _ECHO_SEPARATORS
 
 
 def _command_body(line: str) -> str:
@@ -594,7 +667,7 @@ def _split_pipe_stages(body: str) -> list[str]:
                 current.append(body[index + 1])
             index += 2
             continue
-        if char in '"`':
+        if char == '"':
             quote = char
             current.append(char)
             index += 1
@@ -625,7 +698,7 @@ def _split_tokens(text: str) -> list[str]:
             if char == quote:
                 quote = ""
             continue
-        if char in '"`':
+        if char == '"':
             quote = char
             current.append(char)
             continue
@@ -982,8 +1055,8 @@ def _consume_caret(text: str, index: int, current: List[str]) -> Optional[int]:
 def _consume_quote_open(
     text: str, index: int, current: List[str]
 ) -> Optional[tuple[int, str]]:
-    """Start a double or single quoted region."""
-    if text[index] not in '"`':
+    """Start a double-quoted region. A backtick is not a quote."""
+    if text[index] != '"':
         return None
     current.append(text[index])
     return index + 1, text[index]

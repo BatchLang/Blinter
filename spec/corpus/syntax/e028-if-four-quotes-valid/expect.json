@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "if \"%%#\"==\"\"\"\" compares with one quote and is not E028",
+  "lines": {},
+  "must_not": [
+    "E028"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -30,7 +30,7 @@ from blinter.cli.called_scripts import (
 )
 from blinter.config.loader import load_config
 from blinter.engine.linter import lint_batch_file
-from blinter.io.discovery import find_batch_files, refuses_open
+from blinter.io.discovery import find_batch_files, refuses_open, symlink_chain_blocks
 from blinter.logging_config import logger
 from blinter.models import (
     BlinterConfig,
@@ -289,12 +289,13 @@ def _display_results(
 
 def _target_scan_root(target_path: str) -> Path:
     """Return the directory that contains the resolved CLI target."""
-    if refuses_open(target_path):
+    target = Path(target_path)
+    if refuses_open(target_path) or symlink_chain_blocks(target):
         _cli_error(
             f"Error: '{target_path}' was not opened. "
             "UNC and device paths are not scanned."
         )
-    resolved = Path(target_path).resolve()
+    resolved = target.resolve()
     if resolved.is_dir():
         return resolved
     return resolved.parent

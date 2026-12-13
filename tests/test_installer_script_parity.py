@@ -1,6 +1,8 @@
 """Byte parity between installer echo blocks and the PowerShell fixtures."""
 
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,10 @@ _LABEL_FIXTURES: dict[tuple[str, str], str] = {
     ("install_blinter.cmd", "write_hash_verify_script"): "Test-BlinterArchiveHash.ps1",
     ("install_blinter.cmd", "write_expand_script"): "Expand-BlinterArchive.ps1",
     ("install_blinter.cmd", "write_update_path_script"): "Update-BlinterUserPath.ps1",
+    (
+        "install_blinter.cmd",
+        "write_session_path_script",
+    ): "Write-BlinterSessionPath.ps1",
     ("install_blinter.cmd", "write_stop_blinter_script"): "Stop-InstalledBlinter.ps1",
     ("uninstall_blinter.cmd", "write_stop_blinter_script"): "Stop-InstalledBlinter.ps1",
     ("uninstall_blinter.cmd", "write_remove_path_script"): "Remove-BlinterUserPath.ps1",
@@ -281,3 +287,140 @@ def _assert_powershell_parses(script_path: Path) -> None:
         check=False,
     )
     assert completed.returncode == 0, completed.stdout.decode("utf-8", "replace")
+
+
+def test_missing_install_folder_with_path_failure_warns(tmp_path: Path) -> None:
+    """A gone install folder plus a failed User PATH update warns, and exits 0.
+
+    The PATH helper is replaced by a stub that fails. The real user profile
+    and LOCALAPPDATA are not used.
+    """
+    if sys.platform != "win32":
+        pytest.skip("uninstall_blinter.cmd runs on Windows")
+    elevated = subprocess.run(
+        ["cmd.exe", "/d", "/c", "net session >nul 2>&1"],
+        check=False,
+    )
+    if elevated.returncode == 0:
+        pytest.skip("the uninstaller refuses an administrator token")
+
+    stub_dir = tmp_path / "stub"
+    local_app = tmp_path / "localapp"
+    stub_dir.mkdir()
+    local_app.mkdir()
+    # An .exe returns to the caller. A .cmd earlier on PATH would replace the
+    # uninstaller instead of returning. This copy cannot start, so it exits
+    # non-zero and never touches the user profile.
+    shutil.copyfile(Path(sys.base_prefix) / "python.exe", stub_dir / "powershell.exe")
+    env = os.environ.copy()
+    env["LOCALAPPDATA"] = str(local_app)
+    env["PATH"] = str(stub_dir) + os.pathsep + env.get("PATH", "")
+    env["TEMP"] = str(tmp_path)
+    env["TMP"] = str(tmp_path)
+    # The script is already CRLF, which is the state a successful rewrite leaves.
+    env["BLINTER_CRLF_REEXEC"] = "1"
+    completed = subprocess.run(
+        ["cmd.exe", "/d", "/c", str(_SCRIPTS / "uninstall_blinter.cmd")],
+        capture_output=True,
+        check=False,
+        env=env,
+        cwd=tmp_path,
+    )
+    output = completed.stdout.decode("oem", errors="replace") + completed.stderr.decode(
+        "oem", errors="replace"
+    )
+    assert completed.returncode == 0, output
+    assert "Blinter installation not found" in output
+    assert "Failed to remove Blinter from User PATH" in output
+    assert "Uninstallation completed with warnings" in output
+    assert "Nothing to uninstall" not in output
+    assert "Blinter removed from User PATH" not in output
+    assert not (local_app / "Programs" / "Blinter").exists()
+
+
+def _framework_csc() -> Path | None:
+    """Return the .NET Framework C# compiler, when this Windows install has one."""
+    windows = Path(os.environ.get("WINDIR", r"C:\Windows"))
+    compiler = windows / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
+    if compiler.is_file():
+        return compiler
+    return None
+
+
+def _compile_stub(compiler: Path, source: str, destination: Path) -> None:
+    """Compile one tiny exe the installer will find ahead of the real tools."""
+    completed = subprocess.run(
+        [str(compiler), "/nologo", "/t:exe", f"/out:{destination}", str(source)],
+        capture_output=True,
+        check=False,
+    )
+    output = completed.stdout.decode("utf-8", "replace") + completed.stderr.decode(
+        "utf-8", "replace"
+    )
+    assert completed.returncode == 0, output
+
+
+def test_failed_download_removes_the_folder_it_created(tmp_path: Path) -> None:
+    """A download that fails three times does not leave the new install folder."""
+    if sys.platform != "win32":
+        pytest.skip("install_blinter.cmd runs on Windows")
+    compiler = _framework_csc()
+    if compiler is None:
+        pytest.skip("the .NET Framework C# compiler is not installed")
+    elevated = subprocess.run(
+        ["cmd.exe", "/d", "/c", "net session >nul 2>&1"],
+        check=False,
+    )
+    if elevated.returncode == 0:
+        pytest.skip("the installer refuses an administrator token")
+
+    stub_dir = tmp_path / "stub"
+    local_app = tmp_path / "localapp"
+    stub_dir.mkdir()
+    local_app.mkdir()
+    release_source = tmp_path / "ReleaseStub.cs"
+    curl_source = tmp_path / "CurlStub.cs"
+    release_source.write_text(
+        "class ReleaseStub {\n"
+        "    static int Main() {\n"
+        "        System.Console.WriteLine(\n"
+        '            "https://example.invalid/Blinter.zip v1.1.78 sha256:abc");\n'
+        "        return 0;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    curl_source.write_text(
+        "class CurlStub {\n"
+        "    static int Main(string[] args) {\n"
+        "        foreach (string arg in args) {\n"
+        '            if (arg == "--version") return 0;\n'
+        "        }\n"
+        "        return 1;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    _compile_stub(compiler, release_source, stub_dir / "powershell.exe")
+    _compile_stub(compiler, curl_source, stub_dir / "curl.exe")
+
+    env = os.environ.copy()
+    env["LOCALAPPDATA"] = str(local_app)
+    env["PATH"] = str(stub_dir) + os.pathsep + env.get("PATH", "")
+    env["TEMP"] = str(tmp_path)
+    env["TMP"] = str(tmp_path)
+    env["BLINTER_CRLF_REEXEC"] = "1"
+    completed = subprocess.run(
+        ["cmd.exe", "/d", "/c", str(_SCRIPTS / "install_blinter.cmd")],
+        capture_output=True,
+        check=False,
+        env=env,
+        cwd=tmp_path,
+    )
+    output = completed.stdout.decode("oem", errors="replace") + completed.stderr.decode(
+        "oem", errors="replace"
+    )
+    assert completed.returncode == 1, output
+    assert "Download failed. Retrying..." in output
+    assert "Failed to download Blinter" in output
+    assert not (local_app / "Programs" / "Blinter").exists()

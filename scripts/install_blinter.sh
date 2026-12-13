@@ -98,6 +98,10 @@ restore_previous_install() {
         if [[ ${failed} -eq 0 && ${restored} -eq 1 ]]; then
             log "Previous installation restored."
         fi
+        if [[ ! -e ${BACKUP_DIR}/blinter && ! -L ${BACKUP_DIR}/blinter ]]; then
+            rm -f -- "${EXE}"
+            rmdir -- "${BIN_DIR}" 2>/dev/null || true
+        fi
         return 0
     fi
     log "Removing the incomplete installation..."
@@ -348,7 +352,9 @@ inspect_current_install() {
         log ""
         log "Reinstalling Blinter ${TAG}..."
         log ""
-        NEEDS_BACKUP=${binary_present}
+        if [[ -f ${MARKER} || ${binary_present} -eq 1 ]]; then
+            NEEDS_BACKUP=1
+        fi
     elif [[ ${binary_present} -eq 1 && -n ${installed_release} ]]; then
         log "Upgrading from \"${installed_release}\" to ${TAG}..."
         log ""
@@ -375,7 +381,9 @@ backup_current_install() {
     log ""
     BACKUP_DIR="${WORK_DIR}/backup"
     mkdir -p -- "${BACKUP_DIR}"
-    cp -p "${EXE}" "${BACKUP_DIR}/blinter"
+    if [[ -e ${EXE} || -L ${EXE} ]]; then
+        cp -p "${EXE}" "${BACKUP_DIR}/blinter"
+    fi
     if [[ -f ${MARKER} ]]; then
         cp -p "${MARKER}" "${BACKUP_DIR}/installed_release.txt"
     fi
@@ -506,6 +514,7 @@ strip_path_block() {
 
 profile_has_current_block() {
     local file=$1 assignment
+    [[ -f ${file} ]] || return 1
     assignment="blinter_bin=$(shell_quote "${BIN_DIR}")"
     grep -Fxq -- "${PATH_BLOCK_START}" "${file}" && grep -Fxq -- "${assignment}" "${file}"
 }

@@ -6,8 +6,26 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ### Fixed
 
+- Reading a batch file refuses a UNC path, a device path, or a symlink to one before the file is opened
+- The current session PATH file is written in the console's code page, so a folder such as `C:\Users\José\Blinter\bin` survives `call`. Uninstall keeps a lone empty User PATH segment instead of deleting the variable. A download is tried three times, and a failed first install removes the `blinter.exe` it copied and the empty folder it created
+- A file outside the scan root is rejected before it is opened. A directory junction is too: cmd.exe runs `call junction\secret.bat` when that junction points at another folder. `junction\..\inside.bat` still names the file inside the root. A directory that cannot be listed is an error instead of an empty scan
+- A caret inside quotes does not escape the closing quote, so `echo "hello^"` and `set "X=hello^"` are balanced. `echo hello^^"` leaves the quote open and is E009. `(echo "say ^" junk) extra` is E042
+- `else` on its own line inside a FOR set is a value, not E044. An apostrophe in `for %%A in (C:\O'Brien)` does not hide the DO body, so `set PATH` there is W067. `set /a x=!n:~08,1!` is not an octal literal
+- The language reference includes the overlong-line check `lint_batch_file` runs itself, and notes that duplicate-label W013 is raised from `parsing/structure.py`. A followed script that cannot be read exits 1. Findings in a called script that was read still do not change the exit code
+- `if 1==1 echo (hello` and `for %%a in (1) do set x=(` are arguments, not blocks. `if (a)==(a) (` and `if a==b if c==d (` still group the next lines, and `echo bad)` or `echo]hello)` inside that group is E047
+- `if 1equ1` is E003 because EQU is a word. `if 1 equ 1` stays a comparison. `echo[100%` is E033, and `echo[100%%` stays quiet. A `)` inside an unclosed `echo "` quote does not end the block
+- `set msg=do not del *.*` and `echo`del *.*` are not DEL. SEC003 still reports a real `del *.*` command, including one after `&`
+- `set /a n=(1+2)` inside a block is E029. The same expression at the top level, and `set /a "n=(1+2)"` inside a block, stay quiet
+- A caret continuation of `echo` is not a new command, so the next line is not SEC003. `echo hi & ^` still runs the next command. `rem. note ^` swallows the next line. `echo hi ^` then `echo 100%` is still E033. A backtick does not hide `&`
+- Uninstall reports warnings when User PATH cannot be updated and the install folder is already gone. A failed Unix reinstall keeps `installed_release.txt` when the binary was already missing
+- W068 does not treat `echo %price%` inside `FOR %%a IN (` as a command. That text is a set value
 - The release marker records the tag and the `x64` or `arm64` build. Installing the other build of the same tag replaces the binary, and a reinstall repairs PATH. The Windows installer stops the installed `blinter.exe` before replacing it
 - Uninstall still removes that folder from User PATH when the install directory is already gone, and empty PATH segments stay in place
+- The Unix installer does not pass a missing shell startup file to grep when it looks for an existing PATH block
+- Installing Blinter keeps `!`, `%`, and `&` in the current session PATH, and it keeps a trailing empty User PATH segment. Uninstall says it finished with warnings when the User PATH entry could not be removed
+- The architecture pages name the checks `lint_batch_file` runs itself. The Docs7 architecture page includes the Nuitka `UV_PYTHON` pin and the pure-Python `bisect` note
+- Following CALL targets still reads variables from the other scripts when one callee cannot be stat'd, and a callee outside the scan root is not stat'd
+- A PowerShell here-string stays skipped through a line that looks like batch `if`. `::` inside `FOR ... IN (` is set text, and `if "%%#"==""""` is a comparison
 - E030 accepts one caret in `echo(`, `echo.`, `echo:` and `echo/` text, including inside a parenthesized block. cmd.exe prints the escaped character
 - E042 does not treat parentheses inside an IF command, such as `if 1 EQU 1 echo where (clause) get Name`, as a block. A `)` with text after a real IF or FOR group is still reported
 - E047 treats only the ECHO text as ECHO. A `)` after `|` or `&` on that line belongs to the following command
@@ -49,7 +67,7 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 - A caret inside an open quote is not E032. A same-line `echo text (parens)` is E047. A quoted IF left side with an unquoted `%VAR%` on the right is W021. Digits inside `%name:~08,1%` are not W045. `echo done & del *.*` is SEC003
 - A quoted `2> &1` or `2>&1` is text. `eol=#` is one character. A backtick after `DO` is not a `FOR /F` command. A single `=` is still reported when a later command is `IF EXIST`. `if %mood% equ "happy"` is still unquoted on the left. A `*` in the command after the comparison is not an IF wildcard
 - A `REM` directive inside double quotes is not a suppression, and neither is `REM` on a line whose first character was escaped by the previous caret. A second `& REM` directive on the same line is applied as well
-- The Docs7 pages now match the 195-rule registry, the 713-fixture corpus, the 1.1.78 MegaLinter pin, and the Windows CI step that runs the installer test on its own
+- The Docs7 pages now match the 195-rule registry, the 744-fixture corpus, the 1.1.78 MegaLinter pin, and the Windows CI step that runs the installer test on its own
 
 ### Changed
 

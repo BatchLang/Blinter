@@ -21,6 +21,7 @@ from blinter.checkers.cmd_extended import (
 from blinter.checkers.globals.label_flow import (  # pylint: disable=useless-import-alias
     _called_subroutine_names,
     _check_function_docs as _check_function_docs,
+    line_continues_previous_command,
 )
 from blinter.checkers.performance import (
     _loop_body_redirects_to_nul,
@@ -271,8 +272,10 @@ def _check_advanced_performance(
             )
         )
 
-    if "*.*" in stripped and any(
-        stripped.startswith(prefix) for prefix in ("del ", "copy ", "for ")
+    if (
+        not line_continues_previous_command(lines, line_number)
+        and "*.*" in stripped
+        and any(stripped.startswith(prefix) for prefix in ("del ", "copy ", "for "))
     ):
         issues.append(
             LintIssue(
@@ -356,7 +359,7 @@ def _group_has_unquoted_chain(text: str) -> bool:
                 quote = ""
             index += 1
             continue
-        if char in '"`':
+        if char == '"':
             quote = char
             index += 1
             continue
@@ -766,7 +769,7 @@ def _unquoted_percent_var_spans(stripped: str) -> List[Tuple[int, int]]:
         if char == "^" and index + 1 < length:
             index += 2
             continue
-        if char in '"`':
+        if char == '"':
             quote = char
             index += 1
             continue

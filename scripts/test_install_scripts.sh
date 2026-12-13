@@ -136,6 +136,7 @@ run_scenario() {
     assert_output_contains "Selected build: ${ARCH}"
     assert_output_contains "SUCCESS: Blinter"
     assert_output_lacks "Installation failed"
+    assert_output_lacks "No such file or directory"
     assert_installed
 
     # shellcheck disable=SC2086

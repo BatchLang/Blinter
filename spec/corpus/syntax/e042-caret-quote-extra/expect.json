@@ -1,0 +1,19 @@
+{
+  "config": {},
+  "description": "Text after a group is E042 when a quoted caret does not hide the closer",
+  "lines": {
+    "2": [
+      "E042"
+    ]
+  },
+  "must_not": [
+    "E009"
+  ],
+  "oracle": "run",
+  "rules": [
+    "E042"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

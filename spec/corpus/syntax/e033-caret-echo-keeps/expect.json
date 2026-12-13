@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A caret joins echo text, and the percent is still E033",
+  "lines": {
+    "3": [
+      "E033"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E033"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

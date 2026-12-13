@@ -2976,3 +2976,25 @@ def test_target_scan_root_rejects_unc_before_resolve(
     assert exit_info.value.code == 1
     captured = capsys.readouterr()
     assert "was not opened" in captured.err
+
+
+def test_target_scan_root_rejects_unc_symlink_before_resolve(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A symlink whose target is UNC is rejected before Path.resolve."""
+    with tempfile.TemporaryDirectory() as outer:
+        link = Path(outer) / "remote.bat"
+        try:
+            link.symlink_to(r"\\server\share\secret.bat")
+        except OSError:
+            pytest.skip("symlink creation not supported on this platform")
+
+        def fail_resolve(self: Path, _strict: bool = False) -> Path:
+            raise AssertionError(f"resolve called for {self}")
+
+        monkeypatch.setattr(Path, "resolve", fail_resolve)
+        with pytest.raises(SystemExit) as exit_info:
+            _target_scan_root(str(link))
+        assert exit_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "was not opened" in captured.err

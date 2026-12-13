@@ -44,7 +44,10 @@ _VALID_MODIFIER_CHARS_RE = re.compile(
 _VALID_MODIFIERS_FROZENSET_RE = re.compile(
     r"VALID_MODIFIERS:\s*FrozenSet\[str\]\s*=\s*frozenset\(\{([^}]*)\}\)"
 )
-_E_RULE_CASE_RE = re.compile(r"^e(\d{3})-", re.IGNORECASE)
+_NAMED_RULE_RE = re.compile(
+    r"(?:^|-)(?P<kind>sec|[ewsp])(?P<number>\d{3})(?=-|$)",
+    re.IGNORECASE,
+)
 _E_RULE_COVERAGE_TARGET = {f"E{index:03d}" for index in range(1, 48)}
 _RULES_IN_CODE_RE = re.compile(r'RULES\[\s*["\']([A-Z]+\d+)["\']\s*\]')
 _RULE_CODE_KWARG_RE = re.compile(r'rule_code\s*=\s*["\']([A-Z]+\d+)["\']')
@@ -424,28 +427,43 @@ def _audit_negative_rule_coverage(
         )
 
 
+def _rules_named_by_case(case_id: str) -> list[str]:
+    """Return rule codes written into a case directory name.
+
+    ``w005-unquoted-var`` names W005 and ``call-subroutine-e012`` names E012.
+    A name ending in ``-valid`` is a negative control and names nothing.
+    """
+    if case_id.endswith("-valid"):
+        return []
+    return [
+        f"{match.group('kind').upper()}{match.group('number')}"
+        for match in _NAMED_RULE_RE.finditer(case_id)
+    ]
+
+
 def _audit_corpus_naming(findings: list[AuditFinding]) -> None:
     for expect_path in sorted(CORPUS_DIR.glob("**/expect.json")):
         case_id = expect_path.parent.name
-        if case_id.endswith("-valid"):
+        named = _rules_named_by_case(case_id)
+        if not named:
             continue
-        match = _E_RULE_CASE_RE.match(case_id)
-        if not match:
-            continue
-        expected_rule = f"E{match.group(1)}"
         expect = json.loads(expect_path.read_text(encoding="utf-8"))
         asserted: set[str] = set(expect.get("rules", []))
+        asserted.update(expect.get("must_not", []))
         for codes in expect.get("lines", {}).values():
             asserted.update(codes)
-        if expected_rule not in asserted:
-            rel = expect_path.parent.relative_to(CORPUS_DIR)
-            findings.append(
-                AuditFinding(
-                    "error",
-                    "corpus",
-                    f"{rel} is named for {expected_rule} but expect.json does not assert it",
-                )
+        missing = [rule for rule in named if rule not in asserted]
+        if not missing:
+            continue
+        rel = expect_path.parent.relative_to(CORPUS_DIR)
+        findings.append(
+            AuditFinding(
+                "error",
+                "corpus",
+                f"{rel} is named for {', '.join(missing)} but expect.json "
+                "does not assert it",
             )
+        )
 
 
 def _audit_full_rule_coverage(

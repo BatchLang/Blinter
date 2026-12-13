@@ -29,7 +29,7 @@ from blinter.io.discovery import (
     is_unc_path,
     refuses_open,
 )
-from blinter.io.encoding import _detect_line_endings
+from blinter.io.encoding import _detect_line_endings, _validate_file_for_read
 from blinter.rules.registry import RULES
 from tests.conftest import patch_valid_encoding_path
 
@@ -660,6 +660,20 @@ class TestDiscoverySandbox:
         assert is_path_under_root(Path(r"\\.\pipe\name.bat"), tmp_path) is False
         with pytest.raises(ValueError, match="was not opened"):
             find_batch_files(r"\\.\pipe\name.bat")
+
+    def test_read_rejects_unc_before_exists(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """lint_batch_file's reader does not open a UNC or device path."""
+
+        def fail_exists(self: Path) -> bool:
+            raise AssertionError(f"exists called for {self}")
+
+        monkeypatch.setattr(Path, "exists", fail_exists)
+        with pytest.raises(ValueError, match="was not opened"):
+            _validate_file_for_read(r"\\192.0.2.1\share\script.bat")
+        with pytest.raises(ValueError, match="was not opened"):
+            _validate_file_for_read(r"\\.\pipe\name.bat")
 
     def test_directory_walk_does_not_follow_junction(self, tmp_path: Path) -> None:
         """A directory junction is not walked into another tree."""

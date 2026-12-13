@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "SET /A parentheses are literal at the top level and inside quotes (E029 negative)",
+  "lines": {},
+  "must_not": [
+    "E029"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "GOTO inside a chained IF block does not make the next line unreachable (E008 negative)",
+  "lines": {},
+  "must_not": ["E008"],
+  "oracle": "run",
+  "rules": [],
+  "tags": ["syntax"]
+}

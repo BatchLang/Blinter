@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A caret continuation of ECHO is not a new DEL command (SEC003 negative)",
+  "lines": {},
+  "must_not": [
+    "SEC003"
+  ],
+  "oracle": "skip",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A quoted DO inside the IN set does not end the FOR (SEC003 negative)",
+  "lines": {},
+  "must_not": [
+    "SEC003"
+  ],
+  "oracle": "skip",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

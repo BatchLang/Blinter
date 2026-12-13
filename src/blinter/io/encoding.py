@@ -18,6 +18,7 @@ from blinter.constants import (
     MAX_FILE_SIZE_BYTES,
     MAX_LINE_LENGTH,
 )
+from blinter.io.discovery import refuses_open, symlink_chain_blocks
 from blinter.logging_config import logger
 
 LineEndingInfo = Tuple[str, bool, int, int, int]
@@ -29,6 +30,8 @@ def _validate_file_for_read(file_path: str) -> Path:
         raise ValueError("file_path must be a non-empty string")
 
     file_obj = Path(file_path)
+    if refuses_open(file_obj) or symlink_chain_blocks(file_obj):
+        raise ValueError(f"Path was not opened: {file_path}")
     if not file_obj.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
     if not file_obj.is_file():

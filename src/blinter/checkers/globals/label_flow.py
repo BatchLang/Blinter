@@ -1,5 +1,6 @@
 """S010 reachability and S018 call-target documentation."""
 
+from contextvars import ContextVar
 import re
 from typing import Dict, List, Optional, Set
 
@@ -58,13 +59,15 @@ def _skip_quoted_or_caret(text: str, index: int, quote: str) -> tuple[int, str] 
 
     Returns None when ``index`` is ordinary command text. A caret outside
     quotes swallows the next character, matching the separator splitter.
+    An apostrophe is not a quote: ``for %%A in (C:\\O'Brien)`` still ends at
+    the parenthesis.
     """
     char = text[index]
     if quote:
         if char == quote:
             return index + 1, ""
         return index + 1, quote
-    if char in "'\"":
+    if char == '"':
         return index + 1, char
     if char == "^":
         return min(index + 2, len(text)), ""
@@ -336,6 +339,36 @@ def _escaped_leading_redirection(text: str) -> str:
     return text
 
 
+_continuation_mask_cache: ContextVar[Optional[tuple[List[str], List[bool]]]] = (
+    ContextVar("continuation_mask_cache", default=None)
+)
+
+
+def line_continues_previous_command(lines: List[str] | None, line_num: int) -> bool:
+    """Return True when this line is text of the previous caret join.
+
+    ``echo HI ^`` followed by ``del *.*`` does not run DEL. ``echo HI & ^``
+    followed by ``del *.*`` does. ``line_num`` is 1-based.
+    """
+    if lines is None or line_num < 2:
+        return False
+    mask = _cached_continuation_mask(lines)
+    index = line_num - 1
+    if index >= len(mask) or not mask[index]:
+        return False
+    return not _continued_line_starts_command(lines, index, mask)
+
+
+def _cached_continuation_mask(lines: List[str]) -> List[bool]:
+    """Return the continuation mask, reused for the same line list."""
+    cached = _continuation_mask_cache.get()
+    if cached is not None and cached[0] is lines:
+        return cached[1]
+    mask = _continuation_mask(lines)
+    _continuation_mask_cache.set((lines, mask))
+    return mask
+
+
 def _continued_line_starts_command(
     lines: List[str], index: int, continued: List[bool]
 ) -> bool:
@@ -367,10 +400,32 @@ def _continued_line_starts_command(
         if not continued[cursor]:
             break
         cursor -= 1
-    prefix = "".join(reversed(pieces))
-    if "`" in prefix and _FOR_WORD_RE.search(prefix) is None:
-        prefix = prefix.replace("`", "X")
+    prefix = _neutralize_backtick_quotes("".join(reversed(pieces)))
     return _only_redirections(_command_chain(prefix)[-1][1])
+
+
+def _neutralize_backtick_quotes(prefix: str) -> str:
+    """Keep a usebackq backtick command from splitting, and ignore other ticks.
+
+    A backtick is ordinary text, so ``echo `note &`` still splits at ``&``.
+    ``for /f "usebackq" %%i in (`echo a &`` keeps that ``&`` inside the command.
+    """
+    if "`" not in prefix:
+        return prefix
+    if _FOR_WORD_RE.search(prefix) is None or not re.search(
+        r"\busebackq\b", prefix, re.IGNORECASE
+    ):
+        return prefix.replace("`", "X")
+    chars = list(prefix)
+    inside = False
+    for index, char in enumerate(chars):
+        if char == "`":
+            inside = not inside
+            chars[index] = "X"
+            continue
+        if inside and char in "&|<>":
+            chars[index] = "X"
+    return "".join(chars)
 
 
 def _only_redirections(text: str) -> bool:

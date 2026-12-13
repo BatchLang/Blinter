@@ -51,8 +51,26 @@ try {
     }
     $pathArray = @($path -split ';')
     if ($pathArray -contains $binPath) {
-        $newPath = (@($pathArray | Where-Object { $_ -ne $binPath }) -join ';')
-        if ($kindName -eq 'ExpandString' -and $key) {
+        $kept = @($pathArray | Where-Object { $_ -ne $binPath })
+        $newPath = ($kept -join ';')
+        $emptyLeft = $false
+        foreach ($segment in $kept) {
+            if ($segment -eq '') { $emptyLeft = $true }
+        }
+        if ($emptyLeft -and [string]::IsNullOrEmpty($newPath)) {
+            if ($env:BLINTER_PATH_TEST_MODE -eq '1') {
+                $env:BLINTER_TEST_USER_PATH = ''
+            } elseif ($key) {
+                $valueKind = [Microsoft.Win32.RegistryValueKind]::String
+                if ($kindName -eq 'ExpandString') {
+                    $valueKind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+                }
+                $key.SetValue('Path', '', $valueKind)
+                Send-BlinterSettingChange
+            } else {
+                [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+            }
+        } elseif ($kindName -eq 'ExpandString' -and $key) {
             $key.SetValue('Path', $newPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
             Send-BlinterSettingChange
         } else {

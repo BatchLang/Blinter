@@ -379,8 +379,10 @@ for /l %%j in (1,1,5) do echo %%j
         temp_file = self.create_temp_batch_file(content)
         try:
             issues = lint_batch_file(temp_file)
-            rule_codes = [issue.rule.code for issue in issues]
-            assert "E010" in rule_codes  # Malformed FOR loop missing DO
+            e010_lines = {
+                issue.line_number for issue in issues if issue.rule.code == "E010"
+            }
+            assert e010_lines == {2}
         finally:
             os.unlink(temp_file)
 

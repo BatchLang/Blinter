@@ -15,7 +15,10 @@ from typing import (
 from blinter.checkers.globals.for_scope import (
     _check_for_var_case_mismatch,
 )
-from blinter.checkers.globals.label_flow import _check_unused_labels
+from blinter.checkers.globals.label_flow import (
+    _check_unused_labels,
+    line_continues_previous_command,
+)
 from blinter.models import LintIssue
 from blinter.parsing.context import (
     _is_comment_line,
@@ -678,6 +681,8 @@ def _check_error_handling_warnings(lines: List[str]) -> List[LintIssue]:
 
     for i, line in enumerate(lines, start=1):
         stripped = line.strip().lower()
+        if line_continues_previous_command(lines, i):
+            continue
         for cmd in _RISKY_COMMANDS:
             if stripped.startswith(cmd + " ") or stripped == cmd:
                 if not _has_nearby_errorlevel_check(lines, i - 1):

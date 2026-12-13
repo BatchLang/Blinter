@@ -13,6 +13,7 @@ from blinter.constants import MAX_LINE_LENGTH, SYSTEM_ENV_VARS
 from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import (
+    _ECHO_SEPARATORS,
     _command_body,
     _command_segments,
     _is_caret_escaped,
@@ -28,6 +29,7 @@ from blinter.parsing.structure import (
     _apply_one_scope_segment,
     _delayed_expansion_active_at_line,
     _delayed_stack_before_line,
+    _line_is_in_for_set,
     _paren_depth_before_line,
     _paren_depth_deltas,
 )
@@ -338,6 +340,9 @@ def _check_e043_colon_block(
         return []
     if _paren_depth_before_line(lines, line_num) <= 0:
         return []
+    # ``::`` inside ``FOR ... IN (`` is set text. It does not break the loop.
+    if _line_is_in_for_set(lines, line_num):
+        return []
     return [
         _issue(
             line_num,
@@ -379,6 +384,9 @@ def _check_e044_else_newline(
     ):
         return []
     if first != "else" or _else_continues_previous_caret(lines, line_num):
+        return []
+    if lines is not None and _line_is_in_for_set(lines, line_num):
+        logger.debug("ELSE on line %s is a FOR set value", line_num)
         return []
     return [
         _issue(
@@ -792,9 +800,13 @@ def _echo_has_unescaped_paren(body: str) -> bool:
     """True when ECHO text has an unquoted, unescaped closing parenthesis.
 
     An opening parenthesis in ECHO text does not end a parenthesized block.
-    Only an unescaped ``)`` does.
+    Only an unescaped ``)`` does. A ``)`` inside an unclosed double quote
+    stays in that quote, so ``echo "hello)`` does not end the block.
     """
     unquoted = _strip_double_quoted_strings(body)
+    open_quote = unquoted.find('"')
+    if open_quote >= 0:
+        unquoted = unquoted[:open_quote]
     for index, char in enumerate(unquoted):
         if char == ")" and not _is_caret_escaped(unquoted, index):
             return True
@@ -833,7 +845,12 @@ def _echo_paren_closes_block_early(stripped: str) -> bool:
     A ``)`` after an opening parenthesis in the text, with more left over,
     is the syntax error cmd.exe reports as ``) was unexpected``.
     """
-    match = re.search(r"\(\s*@?echo(?=[\s\t.:/(]|$)", stripped, re.IGNORECASE)
+    separators = re.escape(_ECHO_SEPARATORS)
+    match = re.search(
+        rf"\(\s*@?echo(?=[{separators}]|$)",
+        stripped,
+        re.IGNORECASE,
+    )
     if match is None:
         return False
     payload = stripped[match.end() :]
@@ -1364,6 +1381,9 @@ def _check_w068_block_percent(lines: List[str]) -> List[LintIssue]:
         _drop_deeper_assignments(assigned, depth_before)
         if depth_before == 0:
             assigned.clear()
+        # A FOR set is list text. SET and %var% there are not block commands.
+        if _line_is_in_for_set(lines, line_num):
+            continue
         if not stripped or _is_comment_line(stripped):
             continue
         depth = _effective_block_depth(stripped, depth_before)

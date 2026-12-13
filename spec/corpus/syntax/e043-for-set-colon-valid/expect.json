@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A double-colon line inside a FOR set is set text, not E043",
+  "lines": {},
+  "must_not": [
+    "E043"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

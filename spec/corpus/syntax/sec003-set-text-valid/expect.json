@@ -1,0 +1,9 @@
+{
+  "config": {},
+  "description": "DEL inside SET text or glued to ECHO is not a command (SEC003 negative)",
+  "lines": {},
+  "must_not": ["SEC003"],
+  "oracle": "skip",
+  "rules": [],
+  "tags": ["syntax"]
+}

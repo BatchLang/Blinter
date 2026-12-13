@@ -325,6 +325,20 @@ def test_failed_fresh_install_leaves_nothing_behind(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_missing_startup_file_is_created_without_grep_error(sandbox: Sandbox) -> None:
+    """A startup file that does not exist yet is created without grep's error.
+
+    ``profile_has_current_block`` returns before grep when the file is missing.
+    Inside ``if``, a missing-file grep would not abort, so this assertion is
+    what keeps that guard from being deleted.
+    """
+    assert not (sandbox.home / ".profile").exists()
+    result = sandbox.install("x64")
+    assert result.returncode == 0, result.output
+    assert "No such file or directory" not in result.output
+    assert _block_count(sandbox.home / ".profile") == 1
+
+
 def test_fresh_install_creates_layout_marker_and_profile(sandbox: Sandbox) -> None:
     """A first install writes the binary, the marker, and the PATH block."""
     result = sandbox.install("x64")
@@ -483,6 +497,23 @@ def test_install_upgrades_a_binary_without_a_marker(sandbox: Sandbox) -> None:
     assert result.returncode == 0, result.output
     assert "Existing installation found without release marker" in result.output
     assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\nx64\n"
+
+
+def test_failed_reinstall_keeps_the_marker_when_the_binary_is_missing(
+    sandbox: Sandbox,
+) -> None:
+    """A broken replacement does not delete the marker that was already there."""
+    assert sandbox.install("x64").returncode == 0
+    sandbox.exe.unlink()
+    saved = sandbox.marker.read_text(encoding="utf-8")
+    (sandbox.release_dir / "SHA256SUMS").write_text("", encoding="utf-8")
+    sandbox.publish(TAG, "Linux", "x64", ReleaseOptions(version_exit=1))
+    result = sandbox.install("x64")
+    assert result.returncode == 1
+    assert "blinter failed to execute" in result.output
+    assert "Removing the incomplete installation" not in result.output
+    assert sandbox.marker.read_text(encoding="utf-8") == saved
+    assert not sandbox.exe.exists()
 
 
 def test_install_reinstalls_when_the_binary_is_missing(sandbox: Sandbox) -> None:

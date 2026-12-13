@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A glued EQU is not a comparison (E003)",
+  "lines": {
+    "2": [
+      "E003"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

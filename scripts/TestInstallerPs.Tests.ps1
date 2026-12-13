@@ -8,7 +8,7 @@ BeforeAll {
 Describe 'Installer batch PowerShell parity' {
     It 'matches fixture content for each write_*_script block' {
         $pairs = Get-InstallerPsParityPair -ScriptsRoot $script:ScriptsRoot -InstallerPsRoot $script:InstallerPsRoot
-        $pairs.Count | Should -Be 9
+        $pairs.Count | Should -Be 11
 
         foreach ($pair in $pairs) {
             $normalizedExtracted = ConvertTo-InstallerPsNormalizedText -Content $pair.Extracted
@@ -316,6 +316,16 @@ Describe 'Update-BlinterUserPath.ps1' {
         Remove-Item Env:BLINTER_TEST_USER_PATH -ErrorAction SilentlyContinue
     }
 
+    It 'keeps a trailing empty segment when it appends the bin directory' {
+        $result = Invoke-InstallerPsPathFixture `
+            -FixturePath (Join-Path $script:InstallerPsRoot 'Update-BlinterUserPath.ps1') `
+            -BinPath 'C:\Test\Blinter\bin' `
+            -InitialUserPath 'C:\Alpha;' `
+            -TempScriptPath (Join-Path $TestDrive 'update-path-trailing-empty.ps1')
+        $result.ExitCode | Should -Be 0
+        $result.UserPath | Should -Be 'C:\Alpha;;C:\Test\Blinter\bin'
+    }
+
     It 'appends the bin directory when it is missing from User PATH' {
         $result = Invoke-InstallerPsPathFixture `
             -FixturePath (Join-Path $script:InstallerPsRoot 'Update-BlinterUserPath.ps1') `
@@ -354,6 +364,164 @@ Describe 'Update-BlinterUserPath.ps1' {
             -TempScriptPath (Join-Path $TestDrive 'update-path-empty.ps1')
         $result.ExitCode | Should -Be 0
         $result.UserPath | Should -Be 'C:\Test\Blinter\bin'
+    }
+}
+
+Describe 'Write-BlinterSessionPath.ps1' {
+    It 'writes a SET line that keeps !, percent, ampersand, and a trailing empty segment' {
+        $fixture = Join-Path $script:InstallerPsRoot 'Write-BlinterSessionPath.ps1'
+        $cmdFile = Join-Path $TestDrive 'session.cmd'
+        $warnFile = Join-Path $TestDrive 'where.txt'
+        $want = 'C:\Tools!;C:\A & B;C:\100% done;C:\Alpha;;C:\Blinter\bin'
+        $start = New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $start.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$fixture`""
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.CreateNoWindow = $true
+        $start.EnvironmentVariables['BLINTER_BIN'] = 'C:\Blinter\bin'
+        $start.EnvironmentVariables['BLINTER_PATH_CMD'] = $cmdFile
+        $start.EnvironmentVariables['BLINTER_WHERE_WARN'] = $warnFile
+        $start.EnvironmentVariables['Path'] = 'C:\Tools!;C:\A & B;C:\100% done;C:\Alpha;'
+        $process = [System.Diagnostics.Process]::Start($start)
+        $null = $process.StandardOutput.ReadToEnd()
+        $null = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        $process.ExitCode | Should -Be 0
+
+        $written = @(Get-Content -LiteralPath $cmdFile)
+        $written[0] | Should -Be '@echo off'
+        $written[1] | Should -Be ('set "PATH=' + $want.Replace('%', '%%') + '"')
+
+        $wantFile = Join-Path $TestDrive 'want.txt'
+        $check = Join-Path $TestDrive 'check-session.ps1'
+        $harness = Join-Path $TestDrive 'harness.cmd'
+        [System.IO.File]::WriteAllText($wantFile, $want)
+        $checkText = @'
+$got = [Environment]::GetEnvironmentVariable('Path', 'Process')
+$expected = [System.IO.File]::ReadAllText($env:BLINTER_WANT).Trim()
+if ($got -eq $expected) { exit 0 }
+Write-Output $got
+exit 1
+'@
+        [System.IO.File]::WriteAllText($check, $checkText)
+        $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $harnessText = @(
+            '@echo off'
+            'setlocal EnableDelayedExpansion'
+            'setlocal DisableDelayedExpansion'
+            "call `"$cmdFile`""
+            'endlocal & endlocal & set "PATH=%PATH%"'
+            "set `"BLINTER_WANT=$wantFile`""
+            "`"$powershell`" -NoProfile -ExecutionPolicy Bypass -File `"$check`""
+            'exit /b %errorlevel%'
+        ) -join "`r`n"
+        [System.IO.File]::WriteAllText($harness, $harnessText + "`r`n")
+        $cmd = New-Object System.Diagnostics.ProcessStartInfo
+        $cmd.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $cmd.Arguments = "/d /c `"$harness`""
+        $cmd.UseShellExecute = $false
+        $cmd.RedirectStandardOutput = $true
+        $cmd.RedirectStandardError = $true
+        $cmd.CreateNoWindow = $true
+        $roundTrip = [System.Diagnostics.Process]::Start($cmd)
+        $roundOutput = $roundTrip.StandardOutput.ReadToEnd()
+        $roundError = $roundTrip.StandardError.ReadToEnd()
+        $roundTrip.WaitForExit()
+        $roundTrip.ExitCode | Should -Be 0 -Because ($roundOutput + $roundError)
+    }
+
+    It 'exits 2 when the session PATH contains a quote' {
+        $fixture = Join-Path $script:InstallerPsRoot 'Write-BlinterSessionPath.ps1'
+        $start = New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $start.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$fixture`""
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.CreateNoWindow = $true
+        $start.EnvironmentVariables['BLINTER_BIN'] = 'C:\Blinter\bin'
+        $start.EnvironmentVariables['BLINTER_PATH_CMD'] = Join-Path $TestDrive 'quoted.cmd'
+        $start.EnvironmentVariables['BLINTER_WHERE_WARN'] = Join-Path $TestDrive 'quoted-where.txt'
+        $start.EnvironmentVariables['Path'] = 'C:\A"B'
+        $process = [System.Diagnostics.Process]::Start($start)
+        $null = $process.StandardOutput.ReadToEnd()
+        $null = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        $process.ExitCode | Should -Be 2
+    }
+
+    It 'round-trips a non-ASCII folder through the console code page' {
+        $fixture = Join-Path $script:InstallerPsRoot 'Write-BlinterSessionPath.ps1'
+        $accent = [char]0x00E9
+        $folder = 'C:\Users\Jos' + $accent
+        $cmdFile = Join-Path $TestDrive 'session-accent.cmd'
+        $want = $folder + ';C:\Blinter\bin'
+        $start = New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $start.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$fixture`""
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.CreateNoWindow = $true
+        $start.EnvironmentVariables['BLINTER_BIN'] = 'C:\Blinter\bin'
+        $start.EnvironmentVariables['BLINTER_PATH_CMD'] = $cmdFile
+        $start.EnvironmentVariables['BLINTER_WHERE_WARN'] = Join-Path $TestDrive 'accent-where.txt'
+        $start.EnvironmentVariables['Path'] = $folder
+        $process = [System.Diagnostics.Process]::Start($start)
+        $null = $process.StandardOutput.ReadToEnd()
+        $null = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        $process.ExitCode | Should -Be 0
+
+        $wantFile = Join-Path $TestDrive 'want-accent.txt'
+        $check = Join-Path $TestDrive 'check-accent.ps1'
+        $harness = Join-Path $TestDrive 'harness-accent.cmd'
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        [System.IO.File]::WriteAllText($wantFile, $want, $utf8)
+        $checkText = @'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$got = [Environment]::GetEnvironmentVariable('Path', 'Process')
+$expected = [System.IO.File]::ReadAllText($env:BLINTER_WANT, $utf8).Trim()
+if ($got -eq $expected) { exit 0 }
+[System.IO.File]::WriteAllText($env:BLINTER_GOT, $got, $utf8)
+exit 1
+'@
+        [System.IO.File]::WriteAllText($check, $checkText, $utf8)
+        $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $gotFile = Join-Path $TestDrive 'got-accent.txt'
+        $harnessText = @(
+            '@echo off'
+            'setlocal EnableDelayedExpansion'
+            'setlocal DisableDelayedExpansion'
+            "call `"$cmdFile`""
+            'endlocal & endlocal & set "PATH=%PATH%"'
+            "set `"BLINTER_WANT=$wantFile`""
+            "set `"BLINTER_GOT=$gotFile`""
+            "`"$powershell`" -NoProfile -ExecutionPolicy Bypass -File `"$check`""
+            'exit /b %errorlevel%'
+        ) -join "`r`n"
+        $oem = [System.Text.Encoding]::GetEncoding(
+            [System.Globalization.CultureInfo]::CurrentCulture.TextInfo.OEMCodePage
+        )
+        [System.IO.File]::WriteAllBytes($harness, $oem.GetBytes($harnessText + "`r`n"))
+        $cmd = New-Object System.Diagnostics.ProcessStartInfo
+        $cmd.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+        $cmd.Arguments = "/d /c `"$harness`""
+        $cmd.UseShellExecute = $false
+        $cmd.RedirectStandardOutput = $true
+        $cmd.RedirectStandardError = $true
+        $cmd.CreateNoWindow = $true
+        $roundTrip = [System.Diagnostics.Process]::Start($cmd)
+        $roundOutput = $roundTrip.StandardOutput.ReadToEnd()
+        $roundError = $roundTrip.StandardError.ReadToEnd()
+        $roundTrip.WaitForExit()
+        $detail = $roundOutput + $roundError
+        if (Test-Path -LiteralPath $gotFile) {
+            $detail = $detail + [System.IO.File]::ReadAllText($gotFile, $utf8)
+        }
+        $roundTrip.ExitCode | Should -Be 0 -Because $detail
     }
 }
 
@@ -410,6 +578,26 @@ Describe 'Remove-BlinterUserPath.ps1' {
             -TempScriptPath (Join-Path $TestDrive 'remove-path-empty-segments.ps1')
         $result.ExitCode | Should -Be 0
         $result.UserPath | Should -Be ';C:\Alpha;C:\Beta;'
+    }
+
+    It 'keeps a lone empty segment after the bin directory is removed' {
+        $result = Invoke-InstallerPsPathFixture `
+            -FixturePath (Join-Path $script:InstallerPsRoot 'Remove-BlinterUserPath.ps1') `
+            -BinPath 'C:\Test\Blinter\bin' `
+            -InitialUserPath 'C:\Test\Blinter\bin;' `
+            -TempScriptPath (Join-Path $TestDrive 'remove-path-lone-empty.ps1')
+        $result.ExitCode | Should -Be 0
+        $result.UserPath | Should -Be ''
+    }
+
+    It 'keeps a lone leading empty segment after the bin directory is removed' {
+        $result = Invoke-InstallerPsPathFixture `
+            -FixturePath (Join-Path $script:InstallerPsRoot 'Remove-BlinterUserPath.ps1') `
+            -BinPath 'C:\Test\Blinter\bin' `
+            -InitialUserPath ';C:\Test\Blinter\bin' `
+            -TempScriptPath (Join-Path $TestDrive 'remove-path-lone-leading.ps1')
+        $result.ExitCode | Should -Be 0
+        $result.UserPath | Should -Be ''
     }
 
     It 'exits 0 when User PATH is empty' {

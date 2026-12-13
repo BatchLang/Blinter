@@ -459,6 +459,22 @@ def _var_collect_blocked(
     return False
 
 
+def _stat_called_script(script_path: Path) -> bool:
+    """Return True when script_path is a file. An OSError is not a file."""
+    try:
+        is_file = script_path.exists() and script_path.is_file()
+    except OSError as stat_error:
+        logger.warning(
+            "Could not read called script %s: %s",
+            script_path,
+            stat_error,
+        )
+        return False
+    if not is_file:
+        logger.warning("Could not read called script %s: file not found", script_path)
+    return is_file
+
+
 def _collect_script_vars_deep(
     script_path: Path,
     depth: int,
@@ -468,10 +484,6 @@ def _collect_script_vars_deep(
     if symlink_chain_blocks(script_path, ctx.scan_root):
         logger.debug("Skipping path that must not be opened: %s", script_path)
         return set()
-    if not (script_path.exists() and script_path.is_file()):
-        logger.warning("Could not read called script %s: file not found", script_path)
-        return set()
-
     try:
         resolved_script = script_path.resolve()
     except (ValueError, OSError) as resolve_error:
@@ -483,6 +495,8 @@ def _collect_script_vars_deep(
         return set()
 
     if _var_collect_blocked(resolved_script, depth, ctx):
+        return set()
+    if not _stat_called_script(script_path):
         return set()
 
     ctx.visiting.add(resolved_script)

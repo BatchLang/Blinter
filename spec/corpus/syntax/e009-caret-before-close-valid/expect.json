@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A caret inside quotes does not escape the closing quote",
+  "lines": {},
+  "must_not": [
+    "E009"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

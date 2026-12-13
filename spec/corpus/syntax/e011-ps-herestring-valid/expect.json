@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A PowerShell here-string body is not batch, so if (!var) is not E011",
+  "lines": {},
+  "must_not": [
+    "E011"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

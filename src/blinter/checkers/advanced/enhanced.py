@@ -6,6 +6,7 @@ from typing import (
     Optional,
 )
 
+from blinter.checkers.globals.label_flow import line_continues_previous_command
 from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import _is_comment_line, _is_setlocal_command
@@ -155,6 +156,8 @@ def _check_cmd_error_handling(
     """Check for missing error handling (W025)."""
     commands_needing_handling = ["del", "copy", "move", "mkdir", "rmdir"]
 
+    if line_continues_previous_command(lines, line_number):
+        return None
     for cmd in commands_needing_handling:
         if re.match(rf"\s*{cmd}\s+", stripped, re.IGNORECASE):
             # A failure branch on the same line (cmd || exit /b 1) is handling

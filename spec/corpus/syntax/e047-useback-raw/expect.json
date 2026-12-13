@@ -6,7 +6,9 @@
       "E047"
     ]
   },
-  "must_not": [],
+  "must_not": [
+    "E030"
+  ],
   "oracle": "run",
   "rules": [
     "E047"

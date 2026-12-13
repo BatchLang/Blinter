@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "rem. swallows the next line, so its percent is not E033",
+  "lines": {},
+  "must_not": [
+    "E033"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

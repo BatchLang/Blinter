@@ -9,9 +9,10 @@ false positive E006 (undefined variable) errors.
 import logging
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -697,6 +698,74 @@ class TestScanRootSandbox:
             ]
             assert len(helper_var_issues) == 0
 
+    def test_unreadable_callee_keeps_vars_from_the_other_call(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A stat error on one callee does not drop variables from the next CALL."""
+        with tempfile.TemporaryDirectory() as scan_dir:
+            blocked_script = os.path.join(scan_dir, "blocked.bat")
+            helper_script = os.path.join(scan_dir, "helper.bat")
+            with open(blocked_script, "w", encoding="utf-8") as file_handle:
+                file_handle.write("SET BLOCKED_VAR=hidden\n")
+            with open(helper_script, "w", encoding="utf-8") as file_handle:
+                file_handle.write("SET HELPER_VAR=helper_value\n")
+
+            main_script = os.path.join(scan_dir, "main.bat")
+            with open(main_script, "w", encoding="utf-8") as file_handle:
+                file_handle.write("@ECHO OFF\n")
+                file_handle.write(f'CALL "{blocked_script}"\n')
+                file_handle.write(f'CALL "{helper_script}"\n')
+                file_handle.write("ECHO %HELPER_VAR%\n")
+                file_handle.write("EXIT /b 0\n")
+
+            original_exists = Path.exists
+
+            def exists(self_path: Path) -> bool:
+                if self_path.name == "blocked.bat":
+                    raise PermissionError("denied")
+                return original_exists(self_path)
+
+            monkeypatch.setattr(Path, "exists", exists)
+            config = BlinterConfig(follow_calls=True, scan_root=scan_dir)
+            issues = lint_batch_file(main_script, config=config)
+            helper_var_issues = [
+                issue
+                for issue in issues
+                if issue.rule.code == "E006" and "HELPER_VAR" in issue.context
+            ]
+            assert len(helper_var_issues) == 0
+
+    def test_outside_callee_is_not_statted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A CALL target outside the scan root is not stat'd."""
+        with tempfile.TemporaryDirectory() as outer:
+            outside_dir = os.path.join(outer, "outside")
+            scan_dir = os.path.join(outer, "project")
+            os.makedirs(outside_dir)
+            os.makedirs(scan_dir)
+            outside_script = os.path.join(outside_dir, "outside.bat")
+            with open(outside_script, "w", encoding="utf-8") as file_handle:
+                file_handle.write("SET OUTSIDE_VAR=outside_value\n")
+            main_script = os.path.join(scan_dir, "main.bat")
+            with open(main_script, "w", encoding="utf-8") as file_handle:
+                file_handle.write("@ECHO OFF\n")
+                file_handle.write('CALL "..\\outside\\outside.bat"\n')
+                file_handle.write("ECHO %OUTSIDE_VAR%\n")
+                file_handle.write("EXIT /b 0\n")
+
+            statted: list[str] = []
+            original_exists = Path.exists
+
+            def exists(self_path: Path) -> bool:
+                statted.append(self_path.name)
+                return original_exists(self_path)
+
+            monkeypatch.setattr(Path, "exists", exists)
+            config = BlinterConfig(follow_calls=True, scan_root=scan_dir)
+            lint_batch_file(main_script, config=config)
+            assert "outside.bat" not in statted
+
     def test_extract_called_scripts_respects_scan_root(self) -> None:
         """_extract_called_scripts skips targets outside scan_root."""
         with tempfile.TemporaryDirectory() as outer:
@@ -840,6 +909,149 @@ class TestSymlinkSandbox:  # pylint: disable=too-few-public-methods
             names = {path.name for path in found}
             assert "inside.bat" in names
             assert "outside.bat" not in names
+
+    def test_outside_file_is_rejected_before_it_is_opened(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A file that is already outside the root is not resolved."""
+        with tempfile.TemporaryDirectory() as outer:
+            scan_root = Path(outer) / "project"
+            outside_dir = Path(outer) / "outside"
+            scan_root.mkdir()
+            outside_dir.mkdir()
+            outside_file = outside_dir / "script.bat"
+            outside_file.write_text("@ECHO OFF\n", encoding="utf-8")
+            _ban_path_opens(monkeypatch, outside_file)
+            assert is_path_under_root(outside_file, scan_root) is False
+            assert symlink_chain_blocks(outside_file, scan_root) is True
+            assert find_batch_files(outside_file, root=scan_root) == []
+
+    def test_junction_target_outside_root_is_not_opened(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """cmd.exe runs a batch file through a junction; the linter must not."""
+        with tempfile.TemporaryDirectory() as outer:
+            scan_root = Path(outer) / "project"
+            outside_dir = Path(outer) / "outside"
+            scan_root.mkdir()
+            outside_dir.mkdir()
+            secret = outside_dir / "secret.bat"
+            secret.write_text("@echo SECRET\n", encoding="utf-8")
+            inside = scan_root / "inside.bat"
+            inside.write_text("@echo INSIDE\n", encoding="utf-8")
+            junction = scan_root / "junction"
+            if not _make_junction(junction, outside_dir):
+                pytest.skip("directory junctions cannot be created")
+            child = junction / "secret.bat"
+            dotdot = junction / ".." / "inside.bat"
+            _ban_path_opens(monkeypatch, secret)
+            _ban_path_opens(monkeypatch, child)
+
+            assert symlink_chain_blocks(child, scan_root) is True
+            assert is_path_under_root(child, scan_root) is False
+            assert find_batch_files(child, root=scan_root) == []
+            assert is_path_under_root(dotdot, scan_root) is True
+
+            main_script = scan_root / "main.bat"
+            main_script.write_text('CALL "junction\\secret.bat"\n', encoding="utf-8")
+            assert not _extract_called_scripts(main_script, scan_root=str(scan_root))
+            main_script.write_text(
+                'CALL "junction\\..\\inside.bat"\n', encoding="utf-8"
+            )
+            called = _extract_called_scripts(main_script, scan_root=str(scan_root))
+            assert [path.name for path in called] == ["inside.bat"]
+
+    def test_junction_to_a_child_directory_stays_inside(self) -> None:
+        """A junction whose target is still inside the root is accepted."""
+        with tempfile.TemporaryDirectory() as outer:
+            scan_root = Path(outer) / "project"
+            child_dir = scan_root / "sub"
+            scan_root.mkdir()
+            child_dir.mkdir()
+            helper = child_dir / "helper.bat"
+            helper.write_text("@echo off\n", encoding="utf-8")
+            alias = scan_root / "alias"
+            if not _make_junction(alias, child_dir):
+                pytest.skip("directory junctions cannot be created")
+            assert is_path_under_root(alias / "helper.bat", scan_root) is True
+
+    def test_unreadable_directory_is_not_an_empty_scan(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A directory listing error is not reported as no batch files."""
+        root = tmp_path / "project"
+        root.mkdir()
+        (root / "inside.bat").write_text("@echo off\n", encoding="utf-8")
+
+        def fail_walk(*_args: object, **_kwargs: object) -> object:
+            raise PermissionError("denied")
+
+        monkeypatch.setattr(os, "walk", fail_walk)
+        with pytest.raises(PermissionError):
+            find_batch_files(root)
+
+        def fail_iterdir(self: Path) -> object:
+            raise PermissionError("denied")
+
+        monkeypatch.setattr(Path, "iterdir", fail_iterdir)
+        with pytest.raises(PermissionError):
+            find_batch_files(root, recursive=False)
+
+
+def _make_junction(link: Path, target: Path) -> bool:
+    """Create a directory junction. Return False when the OS refuses."""
+    if sys.platform != "win32":
+        return False
+    completed = subprocess.run(
+        ["cmd", "/d", "/c", "mklink", "/J", os.fspath(link), os.fspath(target)],
+        capture_output=True,
+        check=False,
+    )
+    return completed.returncode == 0
+
+
+def _ban_path_opens(monkeypatch: pytest.MonkeyPatch, banned: Path) -> None:
+    """Fail the test if a rejected path is resolved or tested for existence."""
+    banned_key = os.path.normcase(os.fspath(banned))
+    real_resolve = Path.resolve
+    real_exists = Path.exists
+    real_is_file = Path.is_file
+    real_is_dir = Path.is_dir
+    real_lstat = Path.lstat
+
+    def reject(path: Path, method: str) -> None:
+        if os.path.normcase(os.fspath(path)) == banned_key:
+            raise AssertionError(f"{method} opened {path}")
+
+    def tracing_resolve(self: Path, strict: bool = False) -> Path:
+        reject(self, "resolve")
+        return real_resolve(self, strict)
+
+    def tracing_exists(self: Path, *, follow_symlinks: bool = True) -> bool:
+        reject(self, "exists")
+        _ = follow_symlinks
+        return real_exists(self)
+
+    def tracing_is_file(self: Path, *, follow_symlinks: bool = True) -> bool:
+        reject(self, "is_file")
+        _ = follow_symlinks
+        return real_is_file(self)
+
+    def tracing_is_dir(self: Path, *, follow_symlinks: bool = True) -> bool:
+        reject(self, "is_dir")
+        _ = follow_symlinks
+        return real_is_dir(self)
+
+    def tracing_lstat(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        reject(self, "lstat")
+        _ = follow_symlinks
+        return real_lstat(self)
+
+    monkeypatch.setattr(Path, "resolve", tracing_resolve)
+    monkeypatch.setattr(Path, "exists", tracing_exists)
+    monkeypatch.setattr(Path, "is_file", tracing_is_file)
+    monkeypatch.setattr(Path, "is_dir", tracing_is_dir)
+    monkeypatch.setattr(Path, "lstat", tracing_lstat)
 
 
 class TestCallDependencyGraph:  # pylint: disable=too-few-public-methods
@@ -1220,21 +1432,28 @@ class TestDependenciesInternals:
         assert any("Could not read" in record.message for record in caplog.records)
 
     def test_collect_vars_from_script_logs_debug_on_resolve_failure(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Path resolution failures during follow-calls are logged at DEBUG."""
+        """A called script inside the scan root is skipped when resolve fails."""
 
-        main_script = tmp_path / "main.bat"
-        main_script.write_text('CALL "helper.bat"\n', encoding="utf-8")
-        script_path = MagicMock()
-        script_path.exists.return_value = True
-        script_path.is_file.return_value = True
-        script_path.resolve.side_effect = OSError("permission denied")
+        helper = tmp_path / "helper.bat"
+        helper.write_text("@ECHO OFF\n", encoding="utf-8")
+        batch_resolved = helper.resolve()
+        real_resolve = Path.resolve
 
+        def fail_helper(path: Path, strict: bool = False) -> Path:
+            if path == helper:
+                raise OSError("permission denied")
+            return real_resolve(path, strict)
+
+        monkeypatch.setattr(Path, "resolve", fail_helper)
         with caplog.at_level(logging.DEBUG, logger="blinter"):
             collected = _collect_vars_from_script(
-                script_path,
-                main_script.resolve(),
+                helper,
+                batch_resolved,
                 scan_root=str(tmp_path),
             )
 

@@ -9,13 +9,13 @@ The default failure threshold is Security. Error and Security findings make the 
 
 | Code | Meaning |
 | --- | --- |
-| 0 | No findings at or above the failure threshold, and every discovered primary file was processed |
-| 1 | A finding at or above the failure threshold, a stale baseline entry, a CLI or path error, no processable files, any skipped primary target, or every discovered file failed to read |
+| 0 | No findings at or above the failure threshold, every discovered primary file was processed, and no followed script failed to read |
+| 1 | A finding at or above the failure threshold, a stale baseline entry, a CLI or path error, no processable files, any skipped primary target, a followed script that could not be read, or every discovered file failed to read |
 | 2 | Unexpected internal error |
 
 The threshold is a ranking, not a set. From most to least severe it is Error, Security, Warning, Performance, Style. `--fail-on error` fails only on Error findings and ignores Security findings.
 
-Only the files you pass, or discover in a directory, decide the exit code. With `--follow-calls`, findings in called scripts are still reported in the text, JSON, and SARIF output, but they never change the exit code.
+Only findings in the files you pass, or discover in a directory, change the exit code. With `--follow-calls`, findings in a called script that was read are still reported in the text, JSON, and SARIF output, but they never change the exit code. A followed script that cannot be read is skipped and the run exits 1.
 
 With the default text output, a run where every file fails to read exits 1 without writing a JSON or SARIF document. Use `--format json` or `--format sarif` when a pipeline needs a report even for failed runs. A SARIF report from a run that skipped files records them as error notifications and sets `executionSuccessful` to false.
 

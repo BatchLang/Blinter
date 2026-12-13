@@ -9,6 +9,7 @@ from blinter.parsing.context import (
     _double_quote_open_at_end,
     _is_echo_statement,
     _split_command_separators,
+    line_continues_glued_rem,
 )
 from blinter.rules.helpers import strip_percent_expansions
 from blinter.rules.registry import RULES
@@ -221,7 +222,9 @@ def _check_double_percent_escaping(stripped: str, line_number: int) -> List[Lint
     return issues
 
 
-def _check_advanced_escaping_rules(line: str, line_number: int) -> List[LintIssue]:
+def _check_advanced_escaping_rules(
+    line: str, line_number: int, lines: List[str] | None = None
+) -> List[LintIssue]:
     """Check for advanced escaping technique issues."""
     # Multiple escaping rules (E030-E033) require checking various patterns
     issues: List[LintIssue] = []
@@ -236,7 +239,8 @@ def _check_advanced_escaping_rules(line: str, line_number: int) -> List[LintIssu
     # E032: Continuation character with trailing spaces
     issues.extend(_check_continuation_spaces(line, stripped, line_number))
 
-    # E033: Double percent escaping error
-    issues.extend(_check_double_percent_escaping(stripped, line_number))
+    # E033: Double percent escaping error. A glued rem. caret swallows the line.
+    if lines is None or not line_continues_glued_rem(lines, line_number):
+        issues.extend(_check_double_percent_escaping(stripped, line_number))
 
     return issues

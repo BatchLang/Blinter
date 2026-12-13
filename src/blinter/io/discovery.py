@@ -9,6 +9,7 @@ from blinter.logging_config import logger
 
 _BATCH_SUFFIXES = frozenset({".bat", ".cmd"})
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+_IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
 
 
 def _path_text(path: Path | str) -> str:
@@ -71,24 +72,62 @@ def _lexically_inside(path: Path, root: Path) -> bool:
     return True
 
 
-def _symlink_target(path: Path) -> Optional[Path]:
-    """Return a symlink's joined target, or None when ``path`` is not a link.
+def _without_extended_prefix(path: Path) -> Path:
+    """Strip ``\\\\?\\`` from a drive path so it can be compared with the root."""
+    text = _path_text(path)
+    if text.lower().startswith("\\\\?\\") and len(text) > 6:
+        rest = text[4:]
+        if rest[0].isalpha() and rest[1] == ":":
+            return Path(rest)
+    return path
 
-    ``readlink`` does not open the target. A link that cannot be read raises
+
+def _joined_target(target: Path, link: Path) -> Path:
+    """Return an absolute link target without opening it."""
+    opened = _without_extended_prefix(target)
+    if opened.is_absolute():
+        return opened
+    return link.parent / opened
+
+
+def _read_junction_target(path: Path) -> Optional[Path]:
+    """Return a directory junction's target, or None when ``path`` is not one.
+
+    ``lstat`` and ``readlink`` do not open the target. ``Path.is_junction`` is
+    not used because it is missing on Python 3.11.
+    """
+    stat_result = path.lstat()
+    tag_obj: object = getattr(stat_result, "st_reparse_tag", None)
+    if tag_obj != _IO_REPARSE_TAG_MOUNT_POINT:
+        return None
+    return path.readlink()
+
+
+def _symlink_target(path: Path) -> Optional[Path]:
+    """Return a symlink or junction target, or None when ``path`` is neither.
+
+    ``readlink`` does not open the target. A symlink that cannot be read raises
     ``OSError``. A path that cannot be classified is treated as not a link so
-    a parent directory we cannot stat does not reject the scan.
+    a parent directory we cannot stat does not reject the scan. ``is_symlink()
+    is not True`` is not enough to ignore a junction: cmd.exe follows those.
     """
     try:
         is_link = path.is_symlink()
     except OSError as link_error:
         logger.debug("Could not stat %s: %s", path, link_error)
         return None
-    if is_link is not True:
-        return None
-    target = path.readlink()
-    if target.is_absolute():
-        return target
-    return path.parent / target
+    target: Optional[Path]
+    if is_link is True:
+        target = path.readlink()
+    else:
+        try:
+            target = _read_junction_target(path)
+        except (FileNotFoundError, PermissionError) as missing:
+            logger.debug("Could not stat %s: %s", path, missing)
+            return None
+        if target is None:
+            return None
+    return _joined_target(target, path)
 
 
 def _chain_from(start: Path, root: Optional[Path]) -> bool:
@@ -119,32 +158,60 @@ def _chain_from(start: Path, root: Optional[Path]) -> bool:
     return True
 
 
-def symlink_chain_blocks(path: Path, root: Path | str | None = None) -> bool:
-    """Return True when ``path`` must not be resolved or tested for existence.
-
-    A symlink is inspected with ``readlink`` before ``resolve`` or ``exists``.
-    A UNC or device target is refused. When ``root`` is set, a target that is
-    lexically outside that directory is refused as well. The walk stops at
-    ``root`` so an ancestor junction above the scan root is left alone.
-    """
-    root_path = Path(root) if isinstance(root, str) else root
-    if refuses_open(path):
-        return True
+def _ancestor_chain_blocks(path: Path) -> bool:
+    """Return True when ``path`` or an ancestor is a link that must not be opened."""
     current = path
     for _step in range(64):
-        if _chain_from(current, root_path):
+        if _chain_from(current, None):
             return True
-        if root_path is not None and (
-            _lexical_path(current) == _lexical_path(root_path)
-            or not _lexically_inside(current, root_path)
-        ):
-            return False
         parent = current.parent
         if parent == current:
             return False
         current = parent
     logger.debug("Parent walk exceeded 64 steps at %s", path)
     return True
+
+
+def _chain_under_root(path: Path, root: Path) -> bool:
+    """Return True when ``path`` leaves ``root``.
+
+    ``..`` is collapsed first. cmd.exe does that before it follows a junction,
+    so ``junction\\..\\inside.bat`` still names ``inside.bat``. A junction on the
+    collapsed path is read with ``readlink`` before ``resolve``.
+    """
+    if not _lexically_inside(path, root):
+        logger.debug("Path is lexically outside scan root: %s", path)
+        return True
+    relative = _lexical_path(path).relative_to(_lexical_path(root))
+    current = _lexical_path(root)
+    for part in relative.parts:
+        current = current / part
+        if _chain_from(current, root):
+            return True
+    return False
+
+
+def symlink_chain_blocks(path: Path, root: Path | str | None = None) -> bool:
+    """Return True when ``path`` must not be resolved or tested for existence.
+
+    A symlink or directory junction is inspected with ``readlink`` before
+    ``resolve`` or ``exists``. A UNC or device target is refused. When ``root``
+    is set, a path or link target that is lexically outside that directory is
+    refused as well. Components above ``root`` are left alone.
+    """
+    root_path = Path(root) if isinstance(root, str) else root
+    if refuses_open(path):
+        return True
+    if root_path is None:
+        return _ancestor_chain_blocks(path)
+    if refuses_open(root_path):
+        return True
+    return _chain_under_root(path, root_path)
+
+
+def _raise_scan_error(error: OSError) -> None:
+    """Re-raise a directory listing error so an unreadable scan is not empty."""
+    raise error
 
 
 def _is_reparse_directory(path: Path) -> bool:
@@ -159,6 +226,8 @@ def _is_reparse_directory(path: Path) -> bool:
         if junction_result is True:
             return True
         stat_result = path.lstat()
+    except PermissionError:
+        raise
     except OSError:
         return True
     attributes_obj: object = getattr(stat_result, "st_file_attributes", 0)
@@ -251,11 +320,18 @@ def find_batch_files(
 
     Raises:
         FileNotFoundError: If the path doesn't exist
-        ValueError: If path is not a file or directory
+        ValueError: If path is not a file or directory, or must not be opened
+        OSError: If a directory in the scan cannot be listed
     """
     path_obj = Path(path)
 
     if refuses_open(path_obj):
+        raise ValueError(
+            f"Path was not opened: '{path}'. UNC and device paths are not scanned."
+        )
+    if root is not None and symlink_chain_blocks(path_obj, root):
+        return []
+    if symlink_chain_blocks(path_obj):
         raise ValueError(
             f"Path was not opened: '{path}'. UNC and device paths are not scanned."
         )
@@ -303,10 +379,10 @@ def _is_batch_file(path: Path) -> bool:
     try:
         if path.is_symlink():
             return False
-    except OSError:
-        return False
-    try:
         return path.is_file()
+    except PermissionError:
+        logger.debug("Cannot stat %s", path)
+        raise
     except OSError:
         return False
 
@@ -315,11 +391,7 @@ def _collect_batch_files(root: Path, *, recursive: bool) -> List[Path]:
     """Return batch files under root without following symlinks or junctions."""
     batch_files: List[Path] = []
     if not recursive:
-        try:
-            children = list(root.iterdir())
-        except OSError as scan_error:
-            logger.debug("Cannot list %s: %s", root, scan_error)
-            return batch_files
+        children = list(root.iterdir())
         for candidate in children:
             if _is_reparse_directory(candidate):
                 continue
@@ -327,7 +399,9 @@ def _collect_batch_files(root: Path, *, recursive: bool) -> List[Path]:
                 batch_files.append(candidate)
         return batch_files
 
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(
+        root, followlinks=False, onerror=_raise_scan_error
+    ):
         current = Path(dirpath)
         kept: List[str] = []
         for name in dirnames:

@@ -31,6 +31,7 @@ entries:
   - syntax/e001-backtick-echo-valid
   - syntax/e001-bare-close-valid
   - syntax/e001-redir-group-valid
+  - syntax/e001-if-command-paren-valid
 - construct: Text after closing parenthesis inside parenthesized blocks
   sources:
   - MS Learn batch syntax
@@ -47,7 +48,10 @@ entries:
   - syntax/e042-same-line-block
   - syntax/e042-programfiles-x86-valid
   - syntax/e042-if-argument-paren-valid
+  - syntax/e047-if-operand-block
   - syntax/e042-quoted-exist-trailing
+  - syntax/e042-caret-quote-extra
+  - syntax/e042-caret-quote-valid
 - construct: GOTO label resolution and unreachable flow
   sources:
   - MS Learn goto
@@ -132,6 +136,8 @@ entries:
   - syntax/e003-glued-compare-valid
   - syntax/e003-interior-space
   - syntax/e003-else-glued
+  - syntax/e003-glued-equ
+  - syntax/e003-spaced-equ-valid
 - construct: Path validation, UNC, and hardcoded absolute paths
   sources:
   - MS Learn cd/path
@@ -213,6 +219,7 @@ entries:
   - integration/e008-unreachable-after-exit
   - syntax/e008-exit-slash
   - integration/e008-exit-in-conditional-block-valid
+  - syntax/e008-chained-if-valid
   - integration/s015-inconsistent-goto-colon
 - construct: EXIT and SHIFT batch parameters
   sources:
@@ -249,10 +256,14 @@ entries:
   - syntax/e009-quote-caret
   - syntax/e009-caret-inside-quote
   - syntax/e009-closed-quote-caret-valid
+  - syntax/e009-caret-before-close-valid
+  - syntax/e009-even-caret-quote
   - syntax/e011-bang-invalid-expansion
   - syntax/e011-invalid-expansion
   - syntax/e011-path-then-percent
+  - syntax/e011-ps-herestring-valid
   - syntax/e028-complex-quotes
+  - syntax/e028-if-four-quotes-valid
   - syntax/e028-for-f-empty-find-valid
   - syntax/e028-cmd-c-quotes-valid
   - syntax/e009-balanced-quotes-valid
@@ -538,10 +549,13 @@ entries:
   - syntax/w045-set-a-octal
   - syntax/e023-set-a-unquoted
   - syntax/e029-balanced-set-a-valid
+  - syntax/e029-seta-in-block
+  - syntax/e029-seta-literal-valid
   - syntax/w045-decimal-literal-valid
   - syntax/w045-invalid-digit
   - syntax/w045-octal-later
   - syntax/w045-substring-valid
+  - syntax/w045-delayed-substring-valid
   - syntax/w045-variable-octal
 - construct: Caret escape, multilevel escaping, and continuation
   sources:
@@ -571,6 +585,10 @@ entries:
   - syntax/e032-even-caret-space-valid
   - syntax/e033-caret-percent
   - syntax/e033-echo-not-first
+  - syntax/e033-echo-bracket
+  - syntax/e033-echo-bracket-valid
+  - syntax/e033-rem-dot-swallow-valid
+  - syntax/e033-caret-echo-keeps
 - construct: Smart/curly quotes in source
   sources:
   - Unicode not valid as cmd.exe delimiters
@@ -800,6 +818,7 @@ entries:
   - syntax/s024-complex-oneliner
   - syntax/s028-redundant-parens
   - syntax/s028-paren-required-chain
+  - syntax/s028-backtick-chain-valid
   - integration/p020-redundant-echo-off
   - syntax/e032-continuation-trailing-space
   - integration/w028-bat-errorlevel-ext
@@ -1116,6 +1135,12 @@ entries:
   - syntax/sec003-after-set-env
   - syntax/sec003-after-echo-colon
   - syntax/sec003-echo-chain
+  - syntax/sec003-caret-echo-valid
+  - syntax/sec003-amp-caret
+  - syntax/sec003-backtick
+  - syntax/sec003-quoted-amp-valid
+  - syntax/sec003-quoted-do-caret-valid
+  - syntax/sec003-set-text-valid
   - syntax/sec008-clear-valid
   - syntax/sec010-substring
   - syntax/sec011-for-var
@@ -1258,8 +1283,11 @@ entries:
   - syntax/e036-if-exist-valid
   - syntax/e043-doublecolon-in-block
   - syntax/e043-doublecolon-outside-valid
+  - syntax/e043-for-do-colon
+  - syntax/e043-for-set-colon-valid
   - syntax/e044-else-newline
   - syntax/e044-else-sameline-valid
+  - syntax/e044-for-set-else-valid
   - syntax/e045-invalid-switch
   - syntax/e045-switch-valid
   - syntax/e045-ver-pipe-valid
@@ -1301,8 +1329,10 @@ entries:
   - syntax/w067-set-system-var
   - syntax/w067-set-custom-valid
   - syntax/w067-path-append-valid
+  - syntax/w067-for-apostrophe
   - syntax/w068-block-percent
   - syntax/w068-delayed-valid
+  - syntax/w068-for-set-valid
   - syntax/w069-time-space
   - syntax/w069-time-zero-valid
   - syntax/w070-set-and-bat
@@ -1319,6 +1349,8 @@ entries:
   - syntax/e045-variable-argument
   - syntax/e047-echo-pipe-group-valid
   - syntax/e047-echo-then-group-valid
+  - syntax/e047-if-operand-block
+  - syntax/e047-quoted-close-valid
   - syntax/e047-usebackq-word
   - syntax/w071-errorlevel-stale
   - syntax/w071-errorlevel-first-valid

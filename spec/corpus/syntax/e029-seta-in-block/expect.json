@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "Unquoted SET /A parentheses inside a block are unbalanced (E029)",
+  "lines": {
+    "3": [
+      "E029"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E029"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

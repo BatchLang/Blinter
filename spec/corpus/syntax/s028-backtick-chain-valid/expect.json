@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A backtick does not hide & inside an IF group, so the parentheses stay",
+  "lines": {},
+  "must_not": [
+    "S028"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

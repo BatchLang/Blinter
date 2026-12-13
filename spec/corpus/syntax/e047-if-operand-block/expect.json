@@ -1,0 +1,23 @@
+{
+  "config": {},
+  "description": "Parenthesized IF operands still open a block, and ECHO ) closes it (E047)",
+  "lines": {
+    "3": [
+      "E047"
+    ],
+    "7": [
+      "E047"
+    ]
+  },
+  "must_not": [
+    "E042",
+    "E001"
+  ],
+  "oracle": "run",
+  "rules": [
+    "E047"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

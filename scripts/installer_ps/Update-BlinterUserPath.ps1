@@ -54,7 +54,7 @@ try {
         }
     }
     if (-not $alreadyPresent) {
-        if (-not $path) { $newPath = $binPath } else { $newPath = $path.TrimEnd(';') + ';' + $binPath }
+        if (-not $path) { $newPath = $binPath } else { $newPath = $path + ';' + $binPath }
         if ($kindName -eq 'ExpandString' -and $key) {
             $key.SetValue('Path', $newPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
             Send-BlinterSettingChange

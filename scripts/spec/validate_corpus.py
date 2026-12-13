@@ -37,6 +37,12 @@ _RULES_YAML = yaml.safe_load(
 )
 _VALID_RULES = {entry["code"] for entry in _RULES_YAML["rules"]}
 _CORPUS_INDEX = _REPO_ROOT / "spec" / "corpus" / "meta" / "corpus-index.yaml"
+# A hyphen-delimited rule token in the directory name. ``sec`` is first so it
+# is not read as an S-rule.
+_NAMED_RULE_RE = re.compile(
+    r"(?:^|-)(?P<kind>sec|[ewsp])(?P<number>\d{3})(?=-|$)",
+    re.IGNORECASE,
+)
 
 
 def _as_list(value: object) -> list[object]:
@@ -70,23 +76,43 @@ def _validate_rule_refs(expect: dict[str, object], expect_path: Path) -> None:
                     )
 
 
-def _validate_case_naming(expect: dict[str, object], expect_path: Path) -> None:
-    case_id = expect_path.parent.name
+def _rules_named_by_case(case_id: str) -> list[str]:
+    """Return rule codes written into a case directory name.
+
+    ``w005-unquoted-var`` names W005 and ``call-subroutine-e012`` names E012.
+    A name ending in ``-valid`` is a negative control and names nothing.
+    """
     if case_id.endswith("-valid"):
-        return
-    match = re.match(r"^e(\d{3})-", case_id, re.IGNORECASE)
-    if not match:
-        return
-    expected_rule = f"E{match.group(1)}"
+        return []
+    return [
+        f"{match.group('kind').upper()}{match.group('number')}"
+        for match in _NAMED_RULE_RE.finditer(case_id)
+    ]
+
+
+def _asserted_rule_codes(expect: dict[str, object]) -> set[str]:
+    """Return every rule code a fixture requires or forbids."""
     asserted: set[str] = {str(rule) for rule in _as_list(expect.get("rules", []))}
+    asserted.update(str(rule) for rule in _as_list(expect.get("must_not", [])))
     lines = expect.get("lines", {})
     if isinstance(lines, dict):
         for codes in lines.values():
             if isinstance(codes, list):
                 asserted.update(str(code) for code in codes)
-    if expected_rule not in asserted:
+    return asserted
+
+
+def _validate_case_naming(expect: dict[str, object], expect_path: Path) -> None:
+    case_id = expect_path.parent.name
+    missing = [
+        rule
+        for rule in _rules_named_by_case(case_id)
+        if rule not in _asserted_rule_codes(expect)
+    ]
+    if missing:
         raise ValueError(
-            f"{expect_path} is named for {expected_rule} but expect.json does not assert it"
+            f"{expect_path} is named for {', '.join(missing)} but expect.json "
+            "does not assert it"
         )
 
 

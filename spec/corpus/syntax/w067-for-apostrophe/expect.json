@@ -1,0 +1,21 @@
+{
+  "config": {
+    "enabled_rules": [
+      "W067"
+    ]
+  },
+  "description": "An apostrophe in a FOR set does not hide the DO body",
+  "lines": {
+    "2": [
+      "W067"
+    ]
+  },
+  "must_not": [],
+  "oracle": "skip",
+  "rules": [
+    "W067"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

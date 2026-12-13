@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "Percent text inside a FOR set is a value, not W068",
+  "lines": {},
+  "must_not": [
+    "W068"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

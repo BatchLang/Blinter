@@ -19,12 +19,18 @@ from blinter.constants import BUILTIN_VARS, MAX_LINE_LENGTH
 from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import (
+    _IF_COMPARISON_OPERATORS,
+    _IF_UNARY_PREDICATES,
+    _after_if_condition,
     _command_body,
     _command_segments,
+    _if_operand_end,
+    _if_word_at,
     _is_blank_or_comment,
     _is_endlocal_command,
     _is_setlocal_command,
     _rem_verb_owns_line,
+    _scan_word_at,
     _split_command_separators,
     _split_pipe_stages,
     _split_tokens,
@@ -538,9 +544,9 @@ _ESCAPED_JOIN_SYNTAX = frozenset('()"^')
 _paren_depth_cache_var: ContextVar[Optional[Dict[int, tuple[object, List[int]]]]] = (
     ContextVar("paren_depth_cache", default=None)
 )
-_paren_delta_cache_var: ContextVar[Optional[Dict[int, tuple[object, List[int]]]]] = (
-    ContextVar("paren_delta_cache", default=None)
-)
+_paren_delta_cache_var: ContextVar[
+    Optional[Dict[int, tuple[object, Tuple[List[int], List[bool]]]]]
+] = ContextVar("paren_delta_cache", default=None)
 _defined_vars_cache_var: ContextVar[
     Optional[Dict[int, tuple[object, frozenset[str]]]]
 ] = ContextVar("defined_vars_cache", default=None)
@@ -576,6 +582,80 @@ def _is_regex_word_char(char: str) -> bool:
     return _UNICODE_WORD_CHAR.fullmatch(char) is not None
 
 
+def _read_block_token(text: str) -> tuple[str, int]:
+    """Return the first command word and the index after it."""
+    index = 0
+    while index < len(text) and text[index] in " \t":
+        index += 1
+    start = index
+    while index < len(text) and text[index] not in " \t&|<>()":
+        index += 1
+    return text[start:index], index
+
+
+def _word_after_block_keyword(rest: str) -> bool:
+    """Return True when a command word follows DO, ELSE, or a finished IF."""
+    token, _after = _read_block_token(rest)
+    if not token:
+        return False
+    if token.lower() in {"if", "for"}:
+        return _command_word_follows_text(rest.lstrip(" \t"))
+    return True
+
+
+def _for_do_has_command(text: str) -> bool:
+    """Return True when a word follows the last DO or ELSE outside quotes."""
+    quote = False
+    index = 0
+    length = len(text)
+    last_rest = ""
+    found = False
+    while index < length:
+        char = text[index]
+        if quote:
+            if char == '"':
+                quote = False
+            index += 1
+            continue
+        if char == '"':
+            quote = True
+            index += 1
+            continue
+        if char == "^" and index + 1 < length:
+            index += 2
+            continue
+        for keyword in ("do", "else"):
+            if _scan_word_at(text, index, keyword):
+                last_rest = text[index + len(keyword) :]
+                found = True
+                index += len(keyword)
+                break
+        else:
+            index += 1
+    if not found:
+        return False
+    return _word_after_block_keyword(last_rest)
+
+
+def _command_word_follows_text(text: str) -> bool:
+    """Return True when '(' would be an argument, not a new block.
+
+    ``if 1==1 echo (hello`` and ``do set x=(`` are arguments. ``if 1==1 (``
+    and ``do (`` are blocks. ``else if (`` and ``if a==b if c==d (`` still open.
+    """
+    body = text.lstrip(" \t")
+    if body[:1] == "@":
+        body = body[1:].lstrip(" \t")
+    token, after = _read_block_token(body)
+    lowered = token.lower()
+    if lowered == "if":
+        end = _after_if_condition(body, after)
+        return _word_after_block_keyword(body[end:])
+    if lowered in {"for", "do", "else"}:
+        return _for_do_has_command(body)
+    return False
+
+
 class _ParenCommand:  # pylint: disable=too-many-instance-attributes
     """Block-paren facts for one command, updated one character at a time.
 
@@ -588,6 +668,8 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
         "_phase",
         "_ws_token",
         "_keyword",
+        "_raw",
+        "_source",
         "_has_text",
         "_echo_phase",
         "_echo_word",
@@ -599,12 +681,15 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
         "_redir_only",
         "_redir_phase",
         "_redir_complete",
+        "_last_keyword",
     )
 
     def __init__(self) -> None:
         self._phase = "lead"
         self._ws_token = ""
         self._keyword = False
+        self._raw = ""
+        self._source = ""
         self._has_text = False
         # strip, drop one leading run of @, strip, then the first word.
         # ``@if`` stays a single split token, while ``@echo`` is echo.
@@ -621,11 +706,22 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
         self._redir_only = True
         self._redir_phase = "idle"
         self._redir_complete = False
+        self._last_keyword = ""
 
     def feed(self, text: str) -> None:
         """Account for ``text`` in the order the scanner reads it."""
+        self._raw += text
+        self._source += text
         for char in text:
             self._feed_char(char)
+
+    def add_quoted(self, text: str) -> None:
+        """Remember quoted text without treating it as a keyword."""
+        self._source += text
+
+    def prefix(self) -> str:
+        """Return the command text read before the parenthesis under test."""
+        return self._source
 
     def opens_block(self) -> bool:
         """Return True when the next '(' opens an IF, FOR, ELSE, or group."""
@@ -636,11 +732,17 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
             return True
         if not self._has_text:
             return True
-        if self._tail_suppresses():
+        if self._tail_suppresses() or _command_word_follows_text(self._source):
             return False
         if self._keyword:
             return True
         return self._ws_token.lower() in _PAREN_BLOCK_KEYWORDS
+
+    def opens_for_set(self) -> bool:
+        """Return True when the next '(' opens a FOR set, not a command group."""
+        if self._ws_token.lower() == "in":
+            return True
+        return self._last_keyword == "in"
 
     def _tail_suppresses(self) -> bool:
         """Return True when the last DO or ELSE already started ECHO or REM."""
@@ -736,6 +838,7 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
     def _note_keyword(self, token: str) -> None:
         if token.lower() in _PAREN_BLOCK_KEYWORDS:
             self._keyword = True
+            self._last_keyword = token.lower()
 
     def _close_word(self) -> None:
         if not self._in_word:
@@ -954,18 +1057,134 @@ def _separator_span(text: str, index: int) -> int:
     return 0
 
 
-def _apply_open_paren(scan: _ParenScan) -> None:
+def _pop_paren_kind(kinds: Optional[List[str]]) -> None:
+    """Drop the innermost open parenthesis, if the caller is tracking kinds."""
+    if kinds:
+        kinds.pop()
+
+
+def _starts_with_if(text: str) -> bool:
+    """Return True when the command is IF, or ELSE followed by IF."""
+    body = text.lstrip(" \t")
+    if body[:1] == "@":
+        body = body[1:].lstrip(" \t")
+    token, after = _read_block_token(body)
+    if token.lower() == "else":
+        return _starts_with_if(body[after:])
+    return token.lower() == "if"
+
+
+def _if_operand_present(body: str, index: int) -> bool:
+    """Return True when an IF operand at ``index`` contains text."""
+    end = _if_operand_end(body, index)
+    return bool(body[index:end].strip())
+
+
+def _if_body_is_complete(body: str, after_if: int) -> bool:
+    """Return True when the text after IF already has its operands."""
+    word, index = _if_word_at(body, after_if)
+    while word.lower() in {"/i", "not"}:
+        word, index = _if_word_at(body, index)
+    if word.lower() in _IF_UNARY_PREDICATES:
+        return _if_operand_present(body, index)
+    if body.startswith("==", index):
+        return _if_operand_present(body, index + 2)
+    operator, after_operator = _if_word_at(body, index)
+    if operator.lower() in _IF_COMPARISON_OPERATORS:
+        return _if_operand_present(body, after_operator)
+    return False
+
+
+def _if_condition_is_complete(text: str) -> bool:
+    """Return True when both sides of an IF comparison are already present.
+
+    ``if (a)==(a)`` is complete, so the following ``(`` is a block. ``if (a)==``
+    is still the condition. Parentheses inside the operands are characters,
+    not blocks.
+    """
+    body = text.lstrip(" \t")
+    if body[:1] == "@":
+        body = body[1:].lstrip(" \t")
+    token, after = _read_block_token(body)
+    if token.lower() == "else":
+        return _if_condition_is_complete(body[after:])
+    if token.lower() != "if":
+        return False
+    return _if_body_is_complete(body, after)
+
+
+def _matching_paren_index(text: str, open_at: int) -> Optional[int]:
+    """Return the index of the ``)`` that closes ``text[open_at]``."""
+    depth = 0
+    quote = False
+    cursor = open_at
+    length = len(text)
+    while cursor < length:
+        char = text[cursor]
+        if quote:
+            if char == '"':
+                quote = False
+            cursor += 1
+            continue
+        if char == "^" and cursor + 1 < length:
+            cursor += 2
+            continue
+        if char == '"':
+            quote = True
+            cursor += 1
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return cursor
+        cursor += 1
+    return None
+
+
+def _open_paren_is_if_operand(prefix: str, line: str, open_at: int) -> bool:
+    """Return True when this ``(`` is text inside an unfinished IF condition.
+
+    ``if (a)==(a) (`` keeps the operand parentheses in the command so the
+    final ``(`` is still judged as the IF block. ``if(`` has no closing
+    parenthesis and still opens.
+    """
+    if not _starts_with_if(prefix) or _if_condition_is_complete(prefix):
+        return False
+    return _matching_paren_index(line, open_at) is not None
+
+
+def _consume_open_paren(
+    scan: _ParenScan,
+    line: str,
+    index: int,
+    kinds: Optional[List[str]],
+) -> None:
+    """Record one ``(``, keeping an unfinished IF operand in the command."""
+    if _open_paren_is_if_operand(scan.command.prefix(), line, index):
+        scan.append_command("(")
+        scan.paren_is_literal = True
+        return
+    _apply_open_paren(scan, kinds)
+
+
+def _apply_open_paren(scan: _ParenScan, kinds: Optional[List[str]] = None) -> None:
     """Count a structural '(' or keep a literal one in the command buffer."""
     if scan.paren_is_literal or not scan.command.opens_block():
         scan.append_command("(")
         scan.paren_is_literal = True
         return
+    if kinds is not None:
+        kinds.append("for-set" if scan.command.opens_for_set() else "block")
     scan.delta += 1
     scan.same_line_open += 1
     scan.reset_command()
 
 
-def _apply_close_paren(scan: _ParenScan, *, depth: int) -> None:
+def _apply_close_paren(
+    scan: _ParenScan, *, depth: int, kinds: Optional[List[str]] = None
+) -> None:
     """Count a structural ')', or keep a top-level ')' that is command text.
 
     Inside a block, cmd.exe closes at an unquoted ``)`` even after a command
@@ -976,10 +1195,12 @@ def _apply_close_paren(scan: _ParenScan, *, depth: int) -> None:
     if scan.same_line_open > 0:
         scan.same_line_open -= 1
         scan.delta -= 1
+        _pop_paren_kind(kinds)
         scan.reset_command()
         return
     if not scan.command_has_text or depth + scan.delta > 0:
         scan.delta -= 1
+        _pop_paren_kind(kinds)
         scan.reset_command()
         return
     scan.append_command(")")
@@ -1004,7 +1225,11 @@ def _bare_close_is_ignored(line: str, scan: _ParenScan, depth: int) -> bool:
 
 
 def _block_paren_delta(
-    line: str, scan: Optional[_ParenScan] = None, *, depth: int = 0
+    line: str,
+    scan: Optional[_ParenScan] = None,
+    *,
+    depth: int = 0,
+    kinds: Optional[List[str]] = None,
 ) -> int:
     """Return the net IF/FOR/group parenthesis change for one line.
 
@@ -1021,6 +1246,7 @@ def _block_paren_delta(
     length = len(line)
     while index < length:
         if scan.quote:
+            scan.command.add_quoted(line[index])
             if line[index] == scan.quote:
                 scan.quote = ""
             index += 1
@@ -1029,10 +1255,8 @@ def _block_paren_delta(
             index += 2 if index + 1 < length else 1
             continue
         if line[index] == '"':
-            end = line.find('"', index + 1)
-            if end < 0:
-                end = length
             scan.command.note_quoted_target()
+            scan.command.add_quoted(line[index])
             scan.quote = '"'
             index += 1
             continue
@@ -1047,11 +1271,11 @@ def _block_paren_delta(
             index += separator
             continue
         if line[index] == "(":
-            _apply_open_paren(scan)
+            _consume_open_paren(scan, line, index, kinds)
             index += 1
             continue
         if line[index] == ")":
-            _apply_close_paren(scan, depth=depth)
+            _apply_close_paren(scan, depth=depth, kinds=kinds)
             index += 1
             continue
         scan.append_command(line[index])
@@ -1105,13 +1329,8 @@ def _joined_remark_stops(text: str, *, depth_before: int) -> bool:
     return _rem_verb_owns_line(text, depth_before=depth_before)
 
 
-def _paren_depth_deltas(lines: List[str]) -> List[int]:
-    """Return the IF/FOR/group parenthesis change of each physical line.
-
-    A caret-joined run is one command. A space after ``if^`` stays, and
-    ``( ) " ^`` at the start of the next line are escaped. Within one lint
-    pass the scan is cached by the identity of ``lines``.
-    """
+def _paren_scan(lines: List[str]) -> Tuple[List[int], List[bool]]:
+    """Return parenthesis deltas and whether each line starts inside a FOR set."""
     return _identity_cached(
         _paren_delta_cache_var.get(),
         lines,
@@ -1119,9 +1338,42 @@ def _paren_depth_deltas(lines: List[str]) -> List[int]:
     )
 
 
-def _scan_paren_depth_deltas(lines: List[str]) -> List[int]:
+def _paren_depth_deltas(lines: List[str]) -> List[int]:
+    """Return the IF/FOR/group parenthesis change of each physical line.
+
+    A caret-joined run is one command. A space after ``if^`` stays, and
+    ``( ) " ^`` at the start of the next line are escaped. Within one lint
+    pass the scan is cached by the identity of ``lines``.
+    """
+    return _paren_scan(lines)[0]
+
+
+def _line_is_in_for_set(lines: List[str], line_num: int) -> bool:
+    """Return True when line_num is inside ``FOR ... IN (`` and before ``DO``."""
+    if line_num < 1:
+        return False
+    flags = _paren_scan(lines)[1]
+    if line_num > len(flags):
+        return False
+    return flags[line_num - 1]
+
+
+def _note_paren_line(
+    deltas: List[int],
+    in_for_set: List[bool],
+    kinds: List[str],
+    delta: int,
+) -> None:
+    """Record one line's parenthesis change and whether it starts in a FOR set."""
+    in_for_set.append(bool(kinds) and kinds[-1] == "for-set")
+    deltas.append(delta)
+
+
+def _scan_paren_depth_deltas(lines: List[str]) -> Tuple[List[int], List[bool]]:
     """Scan ``lines`` once for the parenthesis change of each physical line."""
     deltas: List[int] = []
+    in_for_set: List[bool] = []
+    kinds: List[str] = []
     depth = 0
     run_length = 0
     scan: Optional[_ParenScan] = None
@@ -1133,7 +1385,7 @@ def _scan_paren_depth_deltas(lines: List[str]) -> List[int]:
         if joined and body[:1] in _ESCAPED_JOIN_SYNTAX:
             body = "X" + body[1:]
         if _skip_paren_line(body, scan=scan, remark_joins=remark_joins):
-            deltas.append(0)
+            _note_paren_line(deltas, in_for_set, kinds, 0)
             remark_joins = caret_joins_next_physical_line(
                 line, depth_before=depth, in_continuation=remark_joins
             )
@@ -1146,7 +1398,7 @@ def _scan_paren_depth_deltas(lines: List[str]) -> List[int]:
             and not scan.command_has_text
             and _is_paren_comment_line(body.strip())
         ):
-            deltas.append(0)
+            _note_paren_line(deltas, in_for_set, kinds, 0)
             continues = caret_joins_next_physical_line(
                 line, depth_before=depth, in_continuation=joined
             )
@@ -1156,12 +1408,13 @@ def _scan_paren_depth_deltas(lines: List[str]) -> List[int]:
             joined = continues
             continue
         remark_joins = False
+        _note_paren_line(deltas, in_for_set, kinds, 0)
         if scan is None or run_length + len(body) > MAX_LINE_LENGTH:
             scan = _ParenScan()
             run_length = 0
         run_length += len(body)
-        delta = _block_paren_delta(body, scan, depth=depth)
-        deltas.append(delta)
+        delta = _block_paren_delta(body, scan, depth=depth, kinds=kinds)
+        deltas[-1] = delta
         continues = caret_joins_next_physical_line(
             line, depth_before=depth, in_continuation=joined
         )
@@ -1178,7 +1431,7 @@ def _scan_paren_depth_deltas(lines: List[str]) -> List[int]:
                 prefix = owned
         joined = continues
         depth = max(depth + delta, 0)
-    return deltas
+    return deltas, in_for_set
 
 
 def _begin_paren_depth_pass() -> None:

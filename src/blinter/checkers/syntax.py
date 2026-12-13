@@ -25,12 +25,14 @@ from blinter.constants import MAX_LINE_LENGTH
 from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import (
+    _double_quote_open_at_end,
     _is_blank_or_comment,
     _is_caret_escaped,
     _is_comment_line,
     _rem_remark_consumes_paren,
     _rem_verb_owns_line,
     _split_tokens,
+    _step_double_quote,
     caret_joins_next_physical_line,
     goto_operand,
     grouped_if_has_no_condition,
@@ -38,6 +40,7 @@ from blinter.parsing.context import (
 )
 from blinter.parsing.structure import (
     _delayed_expansion_state_for_lines,
+    _line_is_in_for_set,
     _paren_depth_before_line,
 )
 from blinter.patterns import (
@@ -245,7 +248,9 @@ def _check_if_statement_formatting(
         r"errorlevel\s+\d+",  # IF ERRORLEVEL n
         r"/i\s+",  # IF /I (case insensitive)
         r"not\s+",  # IF NOT
-        r"(==|equ|neq|lss|leq|gtr|geq)",  # Comparison operators (search is unanchored)
+        # == may be glued (1==1). EQU and the other compare-ops are words,
+        # so 1equ1 is not a comparison.
+        r"(==|\b(?:equ|neq|lss|leq|gtr|geq)\b)",
     ]
 
     # Check if this IF statement matches any valid pattern
@@ -253,9 +258,22 @@ def _check_if_statement_formatting(
         re.search(pattern, if_content, re.IGNORECASE) for pattern in valid_if_patterns
     )
 
+    # ``if 1equ1 echo`` is not a comparison: EQU is a word, and cmd.exe
+    # reports the following command as unexpected. ``if 1 equ 1`` still matches.
+    glued_compare = not is_valid_if and re.search(
+        r"equ|neq|lss|leq|gtr|geq", if_content, re.IGNORECASE
+    )
+    if glued_compare:
+        issues.append(
+            LintIssue(
+                line_number=line_num,
+                rule=RULES["E003"],
+                context="IF comparison operator must be a separate word",
+            )
+        )
     # If it doesn't match any valid pattern and seems incomplete, flag it
-    if not is_valid_if and not re.search(
-        r"[&|()]", if_content
+    if (
+        not is_valid_if and not glued_compare and not re.search(r"[&|()]", if_content)
     ):  # Not a complex conditional
         # Only flag if it looks like an incomplete comparison (has words but no operators)
         if re.match(r"[\"']?%?\w+%?[\"']?\s*$", if_content):
@@ -728,28 +746,14 @@ def _should_skip_e009_quote_check(stripped: str) -> bool:
 
 
 def _count_unmatched_batch_quotes(line: str) -> int:
-    """Count unpaired double quotes respecting batch escape rules."""
-    quote_count = 0
-    index = 0
-    while index < len(line):
-        char = line[index]
-        if char != '"':
-            index += 1
-            continue
-        if index > 0 and line[index - 1] == "^":
-            # Caret escapes a literal quote (e.g. content=^"%%b^"), but in "^"
-            # the caret is quoted content, not an escape for the closing quote.
-            if index > 1 and line[index - 2] == '"':
-                pass
-            else:
-                index += 1
-                continue
-        if index + 1 < len(line) and line[index + 1] == '"':
-            index += 2
-            continue
-        quote_count += 1
-        index += 1
-    return quote_count
+    """Return 1 when a double quote is still open, else 0.
+
+    A caret outside quotes escapes the next character, including a quote.
+    A caret inside quotes is text, so ``echo "hello^"`` is balanced and
+    ``echo hello^^"`` leaves the quote open. ``""`` inside a quote does not
+    close it.
+    """
+    return 1 if _double_quote_open_at_end(line) else 0
 
 
 def _is_e009_special_case_exemption(stripped: str, line: str) -> bool:
@@ -1573,6 +1577,8 @@ def _is_legitimate_quote_pattern(stripped: str) -> bool:
         re.search(r'(?:^|[\s=])""(?:$|[\s\')|&<>])', stripped) is not None,
         # cmd /c ""program" args" is the documented way to quote the /c command
         re.search(r'(?:^|\s)/c\s+""[^"]*"', stripped, re.IGNORECASE) is not None,
+        # if "%%#"=="""" compares with one quote. An empty FOR item matches it.
+        re.search(r'(?:==|equ)\s*""""', stripped, re.IGNORECASE) is not None,
     ]
 
     return any(legitimate_patterns)
@@ -1600,7 +1606,38 @@ def _check_quote_escaping(stripped: str, line_num: int) -> List[LintIssue]:
     return issues
 
 
-def _check_set_a_expression(stripped: str, line_num: int) -> List[LintIssue]:
+def _set_a_before_block_close(expression: str) -> str:
+    """Return SET /A text before the ``)`` that closes an outer block.
+
+    Inside ``( )``, the first unquoted ``)`` ends the block, so
+    ``set /a n=(1+2)`` is the unbalanced expression ``n=(1+2``.
+    """
+    quote = False
+    index = 0
+    length = len(expression)
+    while index < length:
+        char = expression[index]
+        if quote:
+            if char == '"':
+                quote = False
+            index += 1
+            continue
+        if char == '"':
+            quote = True
+            index += 1
+            continue
+        if char == "^" and index + 1 < length:
+            index += 2
+            continue
+        if char == ")":
+            return expression[:index]
+        index += 1
+    return expression
+
+
+def _check_set_a_expression(
+    stripped: str, line_num: int, lines: List[str] | None = None
+) -> List[LintIssue]:
     """Check for complex SET /A expression errors (E029)."""
     issues: List[LintIssue] = []
     seta_match = re.match(r"set\s+/a\s+(.+)", stripped, re.IGNORECASE)
@@ -1621,6 +1658,12 @@ def _check_set_a_expression(stripped: str, line_num: int) -> List[LintIssue]:
     expr_match = re.match(r"^([^&|]*?)(?:\s*(?:[^\\^]|^)[&|]|$)", expression)
     if expr_match:
         expression = expr_match.group(1).strip()
+    if (
+        lines is not None
+        and _paren_depth_before_line(lines, line_num) > 0
+        and not _line_is_in_for_set(lines, line_num)
+    ):
+        expression = _set_a_before_block_close(expression)
 
     # Check for unbalanced parentheses in arithmetic expressions
     paren_count: int = expression.count("(") - expression.count(")")
@@ -1786,22 +1829,24 @@ def _if_group_open_at(stripped: str) -> Optional[int]:
 def _invalid_token_after_close_paren(
     text: str, *, depth_before: int = 0
 ) -> Optional[str]:
-    """Return the unexpected token after an inner ')' if cmd.exe would reject it."""
-    in_quotes = False
-    for index, char in enumerate(text):
-        if char == '"' and not _is_caret_escaped(text, index):
-            in_quotes = not in_quotes
-            continue
-        if in_quotes or char != ")" or _is_caret_escaped(text, index):
-            continue
-        if _rem_remark_consumes_paren(text, index, depth_before):
-            # (rem) note is a remark: ')' is comment text, not a group closer.
-            return None
-        remainder = text[index + 1 :].lstrip()
-        if not remainder or _VALID_AFTER_CLOSE_PAREN_RE.match(remainder):
-            continue
-        token = remainder.split()[0]
-        return token
+    """Return the unexpected token after an inner ')' if cmd.exe would reject it.
+
+    A caret inside quotes does not escape the closing quote, so
+    ``(echo "say ^" junk) extra`` still has text after the group.
+    """
+    in_quote = False
+    index = 0
+    length = len(text)
+    while index < length:
+        if not in_quote and text[index] == ")":
+            if _rem_remark_consumes_paren(text, index, depth_before):
+                # (rem) note is a remark: ')' is comment text, not a group closer.
+                return None
+            remainder = text[index + 1 :].lstrip()
+            if remainder and not _VALID_AFTER_CLOSE_PAREN_RE.match(remainder):
+                token = remainder.split()[0]
+                return token
+        index, in_quote = _step_double_quote(text, index, in_quote)
     return None
 
 
@@ -1894,7 +1939,7 @@ def _check_syntax_errors(
     issues.extend(_check_parameter_modifiers(stripped, line_num))
     issues.extend(_check_unc_path(stripped, line_num))
     issues.extend(_check_quote_escaping(stripped, line_num))
-    issues.extend(_check_set_a_expression(stripped, line_num))
+    issues.extend(_check_set_a_expression(stripped, line_num, lines))
     issues.extend(_check_set_p_syntax(stripped, line_num))
     issues.extend(_check_text_after_close_paren_in_block(stripped, line_num, lines))
     issues.extend(_check_empty_variable_syntax(stripped, line_num))

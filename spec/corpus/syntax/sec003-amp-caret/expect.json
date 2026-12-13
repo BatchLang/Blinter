@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A caret after & still starts DEL on the next line (SEC003)",
+  "lines": {
+    "3": [
+      "SEC003"
+    ]
+  },
+  "must_not": [],
+  "oracle": "skip",
+  "rules": [
+    "SEC003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -127,7 +127,7 @@ def _append_line_checks(  # pylint: disable=too-many-arguments,too-many-position
             issues.extend(_check_if_block_paren_next_line(lines, line_number))
         if command_lower.startswith("for"):
             issues.extend(_check_for_do_paren_next_line(lines, line_number))
-        issues.extend(_check_advanced_escaping_rules(line, line_number))
+        issues.extend(_check_advanced_escaping_rules(line, line_number, lines))
 
     if run_warnings:
         issues.extend(

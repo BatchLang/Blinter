@@ -22,11 +22,12 @@ the pin, regenerate affected artifacts (`generate_commands.py`, `generate_expans
 1. Read and decode source (`io/encoding.py`).
 2. Build script structure: labels, SET variables, delayed expansion, subroutine prefixes
    (`parsing/structure.py`).
-3. Run line-oriented and global checkers (`checkers/orchestration.py`).
+3. Run line-oriented and global checkers. `lint_batch_file` applies overlong-line (E048), line-ending, global style, label, and additional global checks itself. Duplicate-label W013 is raised while labels are collected in `parsing/structure.py`. The other checks go through `checkers/orchestration.py`.
 4. Filter by config, inline suppressions, and severity.
 
-All rule implementations live under `src/blinter/checkers/` and reference metadata from the
-generated `rules/registry.py`.
+Checker functions live under `src/blinter/checkers/` and use metadata from the generated
+`rules/registry.py`. Duplicate-label W013 is the exception: it is raised from
+`parsing/structure.py`.
 
 ## MS Learn and cmd-help
 

@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "else on its own line inside a FOR set is a value, not an IF else",
+  "lines": {},
+  "must_not": [
+    "E044"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

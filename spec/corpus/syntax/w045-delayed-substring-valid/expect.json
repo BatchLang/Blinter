@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "Digits inside !n:~08,1! are substring syntax, not a SET /A octal literal",
+  "lines": {},
+  "must_not": [
+    "W045"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}
