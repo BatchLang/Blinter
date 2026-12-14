@@ -8,6 +8,7 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ### Fixed
 
+- A file under `/var` is still inside a scan root that resolved through `/private/var`
 - `set "message=$env:TEMP"` stays batch, so `echo %message%` is not E006. `del *.*` on the next line is still SEC003
 - `set "runner=goto:missing"` does not reference `:missing`. `if exist x goto:missing` and `del *.* & goto:eof` still do
 - Parentheses inside an embedded script do not make a later batch line E001. A long run of `(` stays linear to scan

@@ -147,13 +147,76 @@ def _lexical_path(path: Path) -> Path:
     return Path(os.path.normcase(os.path.normpath(absolute)))
 
 
-def _lexically_inside(path: Path, root: Path) -> bool:
-    """Return True when ``path`` is ``root`` or a lexical child of it."""
+def _is_prefix_of(prefix: Path, full: Path) -> bool:
+    """Return True when ``prefix`` is ``full`` or a lexical parent of it."""
     try:
-        _lexical_path(path).relative_to(_lexical_path(root))
+        _lexical_path(full).relative_to(_lexical_path(prefix))
     except ValueError:
         return False
     return True
+
+
+def _substitute_root_alias(absolute: str, other: Path) -> Optional[str]:
+    """Follow one ancestor link whose target is a prefix of ``other``.
+
+    macOS ``/var`` points at ``/private/var``. A scan root from ``resolve()``
+    uses the private spelling, so the original path looks outside it. Only a
+    link that names that spelling is followed. A link that merely lands inside
+    the root stays unread, and the final component is never stat'd.
+    """
+    parts = Path(absolute).parts
+    if len(parts) < 3:
+        return None
+    walked = Path(parts[0])
+    for index, part in enumerate(parts[1:-1], start=1):
+        walked = walked / part
+        try:
+            target = _symlink_target(walked)
+        except OSError as link_error:
+            logger.debug("Could not read ancestor link %s: %s", walked, link_error)
+            return None
+        if target is None or refuses_open(target) or not _is_prefix_of(target, other):
+            continue
+        rest = parts[index + 1 :]
+        return os.fspath(_lexical_path(target.joinpath(*rest)))
+    return None
+
+
+def _aliased_lexical(path: Path, other: Path) -> Path:
+    """Return ``path`` after ancestor aliases of ``other`` are spelled the same."""
+    current = _lexical_path(path)
+    for _hop in range(_MAX_SYMLINK_HOPS):
+        replaced = _substitute_root_alias(os.fspath(current), other)
+        if replaced is None:
+            return current
+        current = Path(replaced)
+    logger.debug("Ancestor alias chain exceeded %s hops at %s", _MAX_SYMLINK_HOPS, path)
+    return current
+
+
+def _containment_paths(path: Path, root: Path) -> Optional[tuple[Path, Path]]:
+    """Return lexical path and root when ``path`` is inside ``root``.
+
+    The pair uses one spelling when the only difference is an ancestor symlink
+    such as ``/var`` and ``/private/var``. ``None`` means ``path`` is outside.
+    """
+    root_lexical = _lexical_path(root)
+    path_lexical = _lexical_path(path)
+    try:
+        path_lexical.relative_to(root_lexical)
+    except ValueError:
+        path_lexical = _aliased_lexical(path, root_lexical)
+        root_lexical = _aliased_lexical(root, path_lexical)
+        try:
+            path_lexical.relative_to(root_lexical)
+        except ValueError:
+            return None
+    return path_lexical, root_lexical
+
+
+def _lexically_inside(path: Path, root: Path) -> bool:
+    """Return True when ``path`` is ``root`` or a lexical child of it."""
+    return _containment_paths(path, root) is not None
 
 
 def _without_extended_prefix(path: Path) -> Path:
@@ -288,13 +351,14 @@ def _chain_under_root(path: Path, root: Path) -> bool:
     collapsed path is read with ``readlink`` before ``resolve``. A path that is
     already outside the root is refused before it is stat'd.
     """
-    if not _lexically_inside(path, root):
+    contained = _containment_paths(path, root)
+    if contained is None:
         logger.debug("Path is lexically outside scan root: %s", path)
         return True
-    root_lexical = _lexical_path(root)
+    path_lexical, root_lexical = contained
     if container_escapes(root_lexical):
         return True
-    relative = _lexical_path(path).relative_to(root_lexical)
+    relative = path_lexical.relative_to(root_lexical)
     current = root_lexical
     for part in relative.parts:
         current = current / part

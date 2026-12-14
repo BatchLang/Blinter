@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import stat
 import tempfile
 from typing import IO, List, Optional, Union
 from unittest.mock import MagicMock, mock_open, patch
@@ -139,6 +140,8 @@ class TestFileEncodingDetection:
     ) -> None:
         """Test handling of permission error."""
         mock_stat.return_value.st_size = 10
+        # Python 3.13 lstat() calls stat(). is_symlink() requires a real mode.
+        mock_stat.return_value.st_mode = stat.S_IFREG
         with pytest.raises(PermissionError):
             read_file_with_encoding("restricted_file.bat")
 

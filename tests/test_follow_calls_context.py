@@ -36,6 +36,7 @@ from blinter.engine.dependencies import (
 )
 from blinter.io.discovery import (
     _joined_target,
+    _symlink_target,
     is_path_under_root,
     refuses_open,
     symlink_chain_blocks,
@@ -902,6 +903,87 @@ class TestSymlinkSandbox:  # pylint: disable=too-few-public-methods
         assert symlink_chain_blocks(short_script, root) is False
         assert is_path_under_root(short_script, root) is True
 
+    def test_ancestor_alias_matches_resolved_scan_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``/var`` and the resolved ``/private/var`` scan root are one directory."""
+        private = tmp_path / "private" / "var" / "folders"
+        private.mkdir(parents=True)
+        real_script = private / "tmp.bat"
+        real_script.write_text("@echo off\n", encoding="utf-8")
+        alias_root = tmp_path / "var"
+        alias_script = alias_root / "folders" / "tmp.bat"
+        alias_key = os.path.normcase(os.fspath(alias_root))
+        original_resolve = Path.resolve
+        original_target = _symlink_target
+
+        def rewrite_resolve(path: Path, *args: object, **kwargs: object) -> Path:
+            text = os.fspath(path)
+            needle = f"{os.sep}var{os.sep}"
+            private_sep = f"{os.sep}private{os.sep}"
+            if needle in text and private_sep not in text:
+                replaced = Path(text.replace(needle, f"{private_sep}var{os.sep}", 1))
+                return original_resolve(replaced, *args, **kwargs)
+            return original_resolve(path, *args, **kwargs)
+
+        def alias_target(path: Path) -> Path | None:
+            if os.path.normcase(os.fspath(path)) == alias_key:
+                return tmp_path / "private" / "var"
+            return original_target(path)
+
+        monkeypatch.setattr(Path, "resolve", rewrite_resolve)
+        monkeypatch.setattr("blinter.io.discovery._symlink_target", alias_target)
+        root = private.resolve()
+        assert symlink_chain_blocks(alias_script, root) is False
+        assert is_path_under_root(alias_script, root) is True
+
+    def test_escaping_link_under_ancestor_alias_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``/var`` matching ``/private/var`` still refuses a link that leaves it."""
+        private = tmp_path / "private" / "var" / "folders"
+        private.mkdir(parents=True)
+        alias_root = tmp_path / "var"
+        secret = alias_root / "folders" / "jump" / "secret.bat"
+        jump = private / "jump"
+        alias_key = os.path.normcase(os.fspath(alias_root))
+        jump_key = os.path.normcase(os.fspath(jump))
+        original_target = _symlink_target
+
+        def alias_target(path: Path) -> Path | None:
+            key = os.path.normcase(os.fspath(path))
+            if key == alias_key:
+                return tmp_path / "private" / "var"
+            if key == jump_key:
+                return tmp_path / "outside"
+            return original_target(path)
+
+        monkeypatch.setattr("blinter.io.discovery._symlink_target", alias_target)
+        _ban_path_opens(monkeypatch, secret)
+        assert symlink_chain_blocks(secret, private.resolve()) is True
+        assert is_path_under_root(secret, private.resolve()) is False
+
+    def test_link_into_root_is_not_an_ancestor_alias(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A link outside the root is refused even when its target is inside."""
+        root = tmp_path / "project"
+        root.mkdir()
+        outside = tmp_path / "outside" / "jump"
+        secret = outside / "secret.bat"
+        outside_key = os.path.normcase(os.fspath(outside))
+        original_target = _symlink_target
+
+        def into_root(path: Path) -> Path | None:
+            if os.path.normcase(os.fspath(path)) == outside_key:
+                return root / "sub"
+            return original_target(path)
+
+        monkeypatch.setattr("blinter.io.discovery._symlink_target", into_root)
+        _ban_path_opens(monkeypatch, secret)
+        assert symlink_chain_blocks(secret, root) is True
+        assert is_path_under_root(secret, root) is False
+
     def test_extract_called_scripts_skips_symlink_outside_scan_root(self) -> None:
         """CALL targets reached via symlinks outside scan_root are ignored."""
         with tempfile.TemporaryDirectory() as outer:
@@ -1063,9 +1145,15 @@ def _windows_short_path(path: Path) -> str:
     """Return the 8.3 path, or the given path when the volume has none."""
     if os.name != "nt":
         return os.fspath(path)
+    windll_type: object = getattr(ctypes, "WinDLL", None)
+    if not callable(windll_type):
+        return os.fspath(path)
     buffer = ctypes.create_unicode_buffer(32768)
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    length = kernel.GetShortPathNameW(os.fspath(path), buffer, len(buffer))
+    kernel = windll_type("kernel32", use_last_error=True)
+    get_short = getattr(kernel, "GetShortPathNameW", None)
+    if not callable(get_short):
+        return os.fspath(path)
+    length = get_short(os.fspath(path), buffer, len(buffer))
     if length == 0:
         return os.fspath(path)
     return str(buffer.value)
