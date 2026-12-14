@@ -914,15 +914,19 @@ class TestSymlinkSandbox:  # pylint: disable=too-few-public-methods
         alias_root = tmp_path / "var"
         alias_script = alias_root / "folders" / "tmp.bat"
         alias_key = os.path.normcase(os.fspath(alias_root))
+        alias_prefix = alias_key + os.path.normcase(os.sep)
+        real_root = os.fspath(tmp_path / "private" / "var")
         original_resolve = Path.resolve
         original_target = _symlink_target
 
         def rewrite_resolve(path: Path, *args: object, **kwargs: object) -> Path:
+            # Follow only this fixture's alias. A macOS temp path is already
+            # under /private/var, so a search for the first "/var/" rewrites
+            # the real prefix and misses the file.
             text = os.fspath(path)
-            needle = f"{os.sep}var{os.sep}"
-            private_sep = f"{os.sep}private{os.sep}"
-            if needle in text and private_sep not in text:
-                replaced = Path(text.replace(needle, f"{private_sep}var{os.sep}", 1))
+            folded = os.path.normcase(text)
+            if folded == alias_key or folded.startswith(alias_prefix):
+                replaced = Path(real_root + text[len(alias_key) :])
                 return original_resolve(replaced, *args, **kwargs)
             return original_resolve(path, *args, **kwargs)
 
