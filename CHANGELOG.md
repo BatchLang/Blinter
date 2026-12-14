@@ -95,7 +95,7 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 - A caret inside an open quote is not E032. A same-line `echo text (parens)` is E047. A quoted IF left side with an unquoted `%VAR%` on the right is W021. Digits inside `%name:~08,1%` are not W045. `echo done & del *.*` is SEC003
 - A quoted `2> &1` or `2>&1` is text. `eol=#` is one character. A backtick after `DO` is not a `FOR /F` command. A single `=` is still reported when a later command is `IF EXIST`. `if %mood% equ "happy"` is still unquoted on the left. A `*` in the command after the comparison is not an IF wildcard
 - A `REM` directive inside double quotes is not a suppression, and neither is `REM` on a line whose first character was escaped by the previous caret. A second `& REM` directive on the same line is applied as well
-- The Docs7 pages now match the 195-rule registry, the 782-fixture corpus, the 1.1.79 MegaLinter pin, and the Windows CI step that runs the installer test on its own
+- The Docs7 pages now match the 195-rule registry, the 784-fixture corpus, the 1.1.79 MegaLinter pin, and the Windows CI step that runs the installer test on its own
 
 ### Changed
 

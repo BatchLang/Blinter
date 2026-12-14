@@ -57,6 +57,12 @@ _SET_BATCH_RE = re.compile(
     r'^set(?:\s+/[aApP])?\s+"?[A-Za-z_][A-Za-z0-9_]*\s*=',
     re.IGNORECASE,
 )
+# ``set name=value`` and ``set "name=value"``. A space before ``=`` is
+# VBScript ``Set name = expr``, which must not end an embedded block.
+_SET_BATCH_GLUED_RE = re.compile(
+    r'^set(?:\s+/[aApP])?\s+"?[A-Za-z_][A-Za-z0-9_]*=',
+    re.IGNORECASE,
+)
 _PS_CMDLET_RE = re.compile(
     r"(?<![\w.\\/:-])(?:Get|Set|New|Write|Add|Remove|Test|Start|Stop|Invoke|"
     r"Where|ForEach|Out|Join|Split|Select|Convert|Import|Export|Format|"
@@ -105,7 +111,7 @@ def _powershell_here_quote(stripped: str) -> str:
 
 def _powershell_continues_block(stripped: str) -> bool:
     """Return True when an open PowerShell block should keep this line."""
-    if _SET_BATCH_RE.match(stripped):
+    if _SET_BATCH_GLUED_RE.match(stripped):
         return False
     if _powershell_starts_block(stripped) or _PS_DOLLAR_RE.search(stripped):
         return True
@@ -176,7 +182,7 @@ def _is_batch_code_line(
     Returns:
         True if the line appears to be batch code
     """
-    if _ECHO_COMMAND_RE.match(stripped) or _SET_BATCH_RE.match(stripped):
+    if _ECHO_COMMAND_RE.match(stripped) or _SET_BATCH_GLUED_RE.match(stripped):
         return True
     for pattern in BATCH_INDICATORS:
         if re.match(pattern, stripped, re.IGNORECASE):
@@ -321,7 +327,7 @@ def _should_not_start_script(ctx: ScriptProcessingContext) -> bool:
     Echo payloads stay batch. Before a block is open, a batch ``if``/``set``/``for``
     does not open one, except a PowerShell ``if ($x)``, ``if (-not``, or cmdlet.
     """
-    if _ECHO_COMMAND_RE.match(ctx.stripped) or _SET_BATCH_RE.match(ctx.stripped):
+    if _ECHO_COMMAND_RE.match(ctx.stripped) or _SET_BATCH_GLUED_RE.match(ctx.stripped):
         return True
     if any(ctx.block_states.values()):
         return False

@@ -195,6 +195,7 @@ entries:
   - syntax/e006-replacement-other-var
   - syntax/e006-set-a-comma-valid
   - syntax/e006-compound-assign-valid
+  - syntax/e006-quoted-set-env-valid
   - integration/p002-code-duplication
   - integration/p008-delayed-not-enabled
   - integration/sec010-sensitive-echo
@@ -1165,6 +1166,7 @@ entries:
   - syntax/sec005-goto-same-line
   - syntax/sec003-goto-same-line
   - syntax/sec003-after-set-env
+  - syntax/sec003-quoted-set-env
   - syntax/sec003-after-echo-colon
   - syntax/sec003-echo-chain
   - syntax/sec003-caret-echo-valid
