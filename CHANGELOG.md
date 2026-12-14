@@ -8,6 +8,10 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ### Fixed
 
+- `set "message=$env:TEMP"` stays batch, so `echo %message%` is not E006. `del *.*` on the next line is still SEC003
+- `set "runner=goto:missing"` does not reference `:missing`. `if exist x goto:missing` and `del *.* & goto:eof` still do
+- Parentheses inside an embedded script do not make a later batch line E001. A long run of `(` stays linear to scan
+- A short 8.3 path is the same file as the resolved scan root. A symlink that lives outside the scan root and points at a batch file inside it is linted. A symlink to `\\server\share` is refused before it is opened
 - `for %%a in (1 (2) do (if)` is E003. `for %%a in (1 (2) do if)` is not: `if)` is a command name, not an IF with no condition
 - A `&`, `<`, `>`, or `|` after the `)` that already closed a FOR /F set is not E047. The same character before that `)` still is
 - A shell startup file that cannot be updated leaves the installed `blinter` binary in place and does not report the installation as failed. The benchmark upload and report steps skip when the workflow is cancelled

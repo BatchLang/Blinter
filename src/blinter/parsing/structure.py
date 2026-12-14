@@ -534,6 +534,8 @@ def _parse_suppression_comments(
 _CacheValueT = TypeVar("_CacheValueT")
 
 _PAREN_BLOCK_KEYWORDS = frozenset({"do", "in", "else", "if"})
+# One past the longest keyword so ``elsewhere`` is not stored as ``else``.
+_WS_TOKEN_LIMIT = 5
 _DO_ELSE_WORDS = frozenset({"do", "else"})
 _ECHO_OR_REM = frozenset({"echo", "rem"})
 # Same character class as \b in the pattern this scan replaced. ASCII is the
@@ -737,7 +739,10 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
             return False
         if self._keyword:
             return True
-        return self._ws_token.lower() in _PAREN_BLOCK_KEYWORDS
+        return (
+            len(self._ws_token) < _WS_TOKEN_LIMIT
+            and self._ws_token.lower() in _PAREN_BLOCK_KEYWORDS
+        )
 
     def opens_for_set(self) -> bool:
         """Return True when the next '(' opens a FOR set, not a command group."""
@@ -821,20 +826,26 @@ class _ParenCommand:  # pylint: disable=too-many-instance-attributes
             return
         self._echo_word += char.lower()
 
+    def _append_ws_token(self, char: str) -> None:
+        """Keep only a keyword-sized token so a line of ``a(`` stays linear."""
+        if len(self._ws_token) >= _WS_TOKEN_LIMIT:
+            return
+        self._ws_token += char
+
     def _feed_first(self, char: str) -> None:
         if char.isspace():
             self._note_keyword(self._ws_token)
             self._ws_token = ""
             self._phase = "rest"
             return
-        self._ws_token += char
+        self._append_ws_token(char)
 
     def _feed_later(self, char: str) -> None:
         if char.isspace():
             self._note_keyword(self._ws_token)
             self._ws_token = ""
             return
-        self._ws_token += char
+        self._append_ws_token(char)
 
     def _note_keyword(self, token: str) -> None:
         if token.lower() in _PAREN_BLOCK_KEYWORDS:

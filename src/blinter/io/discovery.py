@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import stat
+import threading
 from typing import List, Optional, Union
 
 from blinter.constants import MAX_SCAN_FILES
@@ -86,9 +87,64 @@ def refuses_open(path: Path | str) -> bool:
 _MAX_SYMLINK_HOPS = 40
 
 
+_LEXICAL_LOCK = threading.Lock()
+_LEXICAL_LONG_PATHS: dict[str, str] = {}
+
+
+def _expanded_prefix(path: Path) -> Path:
+    """Return the long form of one existing non-reparse prefix."""
+    key = os.path.normcase(os.fspath(path))
+    with _LEXICAL_LOCK:
+        cached = _LEXICAL_LONG_PATHS.get(key)
+    if cached is not None:
+        return Path(cached)
+    try:
+        expanded = os.fspath(path.resolve())
+    except OSError as resolve_error:
+        logger.debug("Could not expand %s: %s", path, resolve_error)
+        expanded = os.fspath(path)
+    with _LEXICAL_LOCK:
+        _LEXICAL_LONG_PATHS[key] = expanded
+    return Path(expanded)
+
+
+def _next_long_component(
+    current: Path, part: str, hit_reparse: bool
+) -> tuple[Path, bool]:
+    """Expand one 8.3 component, and stop once a reparse point is reached."""
+    nxt = current / part
+    if hit_reparse or "~" not in part:
+        return nxt, hit_reparse
+    if _is_reparse_directory(nxt):
+        logger.debug("Leaving 8.3 expansion at reparse point %s", nxt)
+        return nxt, True
+    return _expanded_prefix(nxt), False
+
+
+def _windows_long_lexical(absolute: str) -> str:
+    """Expand 8.3 names without following a symlink or junction.
+
+    ``Path.resolve`` on a short name such as ``RUNNER~1`` is the long name.
+    Doing that through a reparse point would hide the link, so expansion
+    stops at the first one. Only a component that contains ``~`` is expanded.
+    Shared prefixes are expanded once per process.
+    """
+    parts = Path(absolute).parts
+    if len(parts) < 2:
+        return absolute
+    current = Path(parts[0])
+    hit_reparse = False
+    for part in parts[1:]:
+        current, hit_reparse = _next_long_component(current, part, hit_reparse)
+    return os.fspath(current)
+
+
 def _lexical_path(path: Path) -> Path:
     """Return an absolute path with ``.`` and ``..`` collapsed and links intact."""
-    return Path(os.path.normcase(os.path.normpath(os.path.abspath(os.fspath(path)))))
+    absolute = os.path.abspath(os.fspath(path))
+    if os.name == "nt" and not refuses_open(absolute):
+        absolute = _windows_long_lexical(absolute)
+    return Path(os.path.normcase(os.path.normpath(absolute)))
 
 
 def _lexically_inside(path: Path, root: Path) -> bool:
@@ -111,7 +167,14 @@ def _without_extended_prefix(path: Path) -> Path:
 
 
 def _joined_target(target: Path, link: Path) -> Path:
-    """Return an absolute link target without opening it."""
+    """Return an absolute link target without opening it.
+
+    A UNC or device target is not absolute on POSIX, where ``\\`` is just
+    another character. Joining it onto the link's parent would hide the
+    refusal. Keep that string as read from the link.
+    """
+    if refuses_open(target):
+        return target
     opened = _without_extended_prefix(target)
     if opened.is_absolute():
         return opened
@@ -222,7 +285,8 @@ def _chain_under_root(path: Path, root: Path) -> bool:
 
     ``..`` is collapsed first. cmd.exe does that before it follows a junction,
     so ``junction\\..\\inside.bat`` still names ``inside.bat``. A junction on the
-    collapsed path is read with ``readlink`` before ``resolve``.
+    collapsed path is read with ``readlink`` before ``resolve``. A path that is
+    already outside the root is refused before it is stat'd.
     """
     if not _lexically_inside(path, root):
         logger.debug("Path is lexically outside scan root: %s", path)

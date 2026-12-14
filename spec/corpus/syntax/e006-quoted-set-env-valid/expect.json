@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "Quoted SET of a dollar variable defines the variable",
+  "lines": {},
+  "must_not": [
+    "E006"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

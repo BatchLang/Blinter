@@ -377,8 +377,16 @@ def _check_nested_paren_mismatch(
     depth = 0
     last_open_line = 0
     ignored = skip_lines or set()
+    # A skipped opener must not stay open for a later batch line. Blank a copy
+    # so the caller's list and the paren-scan cache keep their identity.
+    scanned = lines
+    if ignored:
+        scanned = [
+            "" if index in ignored else line
+            for index, line in enumerate(lines, start=1)
+        ]
 
-    for i, delta in enumerate(_paren_depth_deltas(lines), start=1):
+    for i, delta in enumerate(_paren_depth_deltas(scanned), start=1):
         if i in ignored:
             continue
         previous_depth = depth

@@ -1,0 +1,18 @@
+{
+  "config": {},
+  "description": "Quoted SET of a dollar variable stays batch",
+  "lines": {
+    "4": [
+      "SEC003"
+    ]
+  },
+  "must_not": [
+    "E006"
+  ],
+  "rules": [
+    "SEC003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

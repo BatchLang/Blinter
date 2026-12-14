@@ -80,10 +80,7 @@ def _powershell_starts_block(stripped: str) -> bool:
     ``echo`` payloads stay batch. ``set name=$value`` stays batch. ``if ($x)``,
     ``$script:name``, ``param(``, and cmdlets such as ``Set-StrictMode`` do not.
     """
-    if _ECHO_COMMAND_RE.match(stripped):
-        return False
-    # A SET value may contain ``$env:NAME`` without being PowerShell.
-    if _SET_BATCH_RE.match(stripped):
+    if _ECHO_COMMAND_RE.match(stripped) or _SET_BATCH_RE.match(stripped):
         return False
     if _PS_BLOCK_START_RE.search(stripped) or _PS_SCOPE_VAR_RE.search(stripped):
         return True
@@ -108,6 +105,8 @@ def _powershell_here_quote(stripped: str) -> str:
 
 def _powershell_continues_block(stripped: str) -> bool:
     """Return True when an open PowerShell block should keep this line."""
+    if _SET_BATCH_RE.match(stripped):
+        return False
     if _powershell_starts_block(stripped) or _PS_DOLLAR_RE.search(stripped):
         return True
     return _PS_CMDLET_RE.search(stripped) is not None
@@ -177,7 +176,7 @@ def _is_batch_code_line(
     Returns:
         True if the line appears to be batch code
     """
-    if _ECHO_COMMAND_RE.match(stripped):
+    if _ECHO_COMMAND_RE.match(stripped) or _SET_BATCH_RE.match(stripped):
         return True
     for pattern in BATCH_INDICATORS:
         if re.match(pattern, stripped, re.IGNORECASE):
@@ -322,7 +321,7 @@ def _should_not_start_script(ctx: ScriptProcessingContext) -> bool:
     Echo payloads stay batch. Before a block is open, a batch ``if``/``set``/``for``
     does not open one, except a PowerShell ``if ($x)``, ``if (-not``, or cmdlet.
     """
-    if _ECHO_COMMAND_RE.match(ctx.stripped):
+    if _ECHO_COMMAND_RE.match(ctx.stripped) or _SET_BATCH_RE.match(ctx.stripped):
         return True
     if any(ctx.block_states.values()):
         return False

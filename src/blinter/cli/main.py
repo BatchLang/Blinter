@@ -33,6 +33,7 @@ from blinter.engine.linter import lint_batch_file
 from blinter.io.discovery import (
     container_escapes,
     find_batch_files,
+    is_path_under_root,
     lexical_link_root,
     refuses_open,
     symlink_chain_blocks,
@@ -312,6 +313,35 @@ def _target_scan_root(target_path: str) -> Path:
     if resolved.is_dir():
         return resolved
     return resolved.parent
+
+
+def _file_symlink_target(target_path: str, root: Path) -> str:
+    """Return the resolved file when the CLI target is a symlink to one.
+
+    Discovery refuses a path that is lexically outside the scan root before
+    that path is stat'd. The scan root of a file symlink is the target's
+    directory, so the link path itself is outside that directory.
+    """
+    target = Path(target_path)
+    try:
+        is_link = target.is_symlink()
+    except OSError as link_error:
+        logger.debug("Could not stat CLI target %s: %s", target, link_error)
+        return target_path
+    if is_link is not True:
+        return target_path
+    if refuses_open(target) or symlink_chain_blocks(target):
+        return target_path
+    try:
+        resolved = target.resolve()
+    except OSError as resolve_error:
+        logger.debug("Could not resolve CLI target %s: %s", target, resolve_error)
+        return target_path
+    if not resolved.is_file() or not is_path_under_root(resolved, root):
+        logger.debug("Symlink target %s is outside %s", resolved, root)
+        return target_path
+    logger.info("Opening symlink target %s for %s", resolved, target)
+    return str(resolved)
 
 
 def _report_no_batch_files(target_path: str, discovery_root: Path) -> None:
@@ -796,9 +826,10 @@ def _run_cli() -> None:
     _apply_cli_config_overrides(cli_args, config)
 
     discovery_root = _target_scan_root(cli_args.target_path)
+    discovery_path = _file_symlink_target(cli_args.target_path, discovery_root)
     try:
         batch_files = find_batch_files(
-            cli_args.target_path,
+            discovery_path,
             recursive=config.recursive,
             root=discovery_root,
             max_scan_files=config.max_scan_files,

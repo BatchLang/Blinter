@@ -863,12 +863,17 @@ def goto_operand(stripped: str) -> Optional[str]:
     return operand or None
 
 
+def _goto_command_match(segment: str) -> Optional[re.Match[str]]:
+    """Return a match when GOTO is the command word, not text in an argument."""
+    return _GOTO_LABEL_RE.match(segment.lstrip("@").lstrip())
+
+
 def _iter_goto_label_refs(line: str) -> Iterator[tuple[str, str]]:
     """Yield (raw_target, label_name) for executable GOTO destinations."""
-    text = _executable_jump_text(line)
-    if not text:
-        return
-    for match in _GOTO_LABEL_RE.finditer(text):
+    for segment in _command_segments(line):
+        match = _goto_command_match(segment)
+        if match is None:
+            continue
         raw = _operand_from_goto_match(match)
         if not raw:
             continue

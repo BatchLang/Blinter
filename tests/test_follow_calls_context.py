@@ -6,6 +6,7 @@ scripts are properly recognized as "defined" in the calling script, eliminating
 false positive E006 (undefined variable) errors.
 """
 
+import ctypes
 import logging
 import os
 from pathlib import Path
@@ -33,7 +34,12 @@ from blinter.engine.dependencies import (
     _resolve_script_path,
     _try_add_dependency,
 )
-from blinter.io.discovery import is_path_under_root, symlink_chain_blocks
+from blinter.io.discovery import (
+    _joined_target,
+    is_path_under_root,
+    refuses_open,
+    symlink_chain_blocks,
+)
 
 # One behavior suite: follow-calls variable context across CLI and engine paths.
 # pylint: disable=too-many-lines
@@ -841,6 +847,61 @@ class TestSymlinkSandbox:  # pylint: disable=too-few-public-methods
             assert symlink_chain_blocks(link, scan_root) is True
             assert is_path_under_root(link, scan_root) is False
 
+    def test_unc_target_string_stays_refused_when_joined(self) -> None:
+        """A UNC link target stays a UNC string on platforms where it is relative."""
+        target = Path(r"\\server\share\secret.bat")
+        joined = _joined_target(target, Path("C:/project/remote.bat"))
+        assert refuses_open(joined) is True
+
+    def test_short_windows_path_stays_under_resolved_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An 8.3 path names the same file as the resolved scan root."""
+        if os.name != "nt":
+            pytest.skip("8.3 names are a Windows path form")
+        script = tmp_path / "sample.bat"
+        script.write_text("@echo off\n", encoding="utf-8")
+        short_script = _windows_short_path(script)
+        short_dir = _windows_short_path(tmp_path)
+        long_script = os.path.normcase(str(script.resolve()))
+        if os.path.normcase(short_script) == long_script:
+            pytest.skip("volume does not generate 8.3 names")
+
+        root = tmp_path.resolve()
+        assert is_path_under_root(Path(short_script), root) is True
+        assert symlink_chain_blocks(Path(short_script), root) is False
+        monkeypatch.chdir(short_dir)
+        assert is_path_under_root(Path("sample.bat"), root) is True
+
+    def test_tilde_component_matches_resolved_scan_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A ``~`` component is expanded before it is compared with the scan root."""
+        if os.name != "nt":
+            pytest.skip("8.3 names are a Windows path form")
+        real_dir = tmp_path / "runneradmin"
+        real_dir.mkdir()
+        script = real_dir / "sample.bat"
+        script.write_text("@echo off\n", encoding="utf-8")
+        short_script = tmp_path / "RUNNER~1" / "sample.bat"
+
+        def expand_short(path: Path, *args: object, **kwargs: object) -> Path:
+            text = os.fspath(path)
+            if "RUNNER~1" not in text:
+                return original_resolve(path, *args, **kwargs)
+            replaced = Path(text.replace("RUNNER~1", "runneradmin"))
+            return original_resolve(replaced, *args, **kwargs)
+
+        original_resolve = Path.resolve
+        monkeypatch.setattr(Path, "resolve", expand_short)
+        monkeypatch.setattr(
+            "blinter.io.discovery._is_reparse_directory",
+            lambda _path: False,
+        )
+        root = real_dir.resolve()
+        assert symlink_chain_blocks(short_script, root) is False
+        assert is_path_under_root(short_script, root) is True
+
     def test_extract_called_scripts_skips_symlink_outside_scan_root(self) -> None:
         """CALL targets reached via symlinks outside scan_root are ignored."""
         with tempfile.TemporaryDirectory() as outer:
@@ -998,9 +1059,22 @@ class TestSymlinkSandbox:  # pylint: disable=too-few-public-methods
             find_batch_files(root, recursive=False)
 
 
+def _windows_short_path(path: Path) -> str:
+    """Return the 8.3 path, or the given path when the volume has none."""
+    if os.name != "nt":
+        return os.fspath(path)
+    buffer = ctypes.create_unicode_buffer(32768)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    length = kernel.GetShortPathNameW(os.fspath(path), buffer, len(buffer))
+    if length == 0:
+        return os.fspath(path)
+    return str(buffer.value)
+
+
 def _make_junction(link: Path, target: Path) -> bool:
     """Create a directory junction. Return False when the OS refuses."""
-    if sys.platform != "win32":
+    platform: str = sys.platform
+    if platform != "win32":
         return False
     completed = subprocess.run(
         ["cmd", "/d", "/c", "mklink", "/J", os.fspath(link), os.fspath(target)],

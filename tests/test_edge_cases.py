@@ -84,6 +84,7 @@ from blinter.io.encoding import (
 from blinter.parsing.command_scan import _collect_cmd_cases
 from blinter.parsing.context import (
     _command_segments,
+    _goto_and_call_label_names,
     _is_blank_or_comment,
     _is_command_in_safe_context,
     _is_comment_line,
@@ -2188,6 +2189,12 @@ class TestSecurityChecking:
         issues = _check_nested_paren_mismatch(lines)
         assert not issues
 
+    def test_skipped_opener_does_not_unbalance_later_batch_line(self) -> None:
+        """An embedded opener must not make a later remark look unmatched."""
+        lines = ["if 1==1 (", "set x=1^", "rem )"]
+        assert not _check_nested_paren_mismatch(lines, {1})
+        assert not _check_nested_paren_mismatch(lines)
+
     def test_for_do_with_in_clause_not_e001(self) -> None:
         """FOR IN () DO () should not double-count the IN-clause parenthesis."""
         lines = [
@@ -2974,6 +2981,23 @@ class TestGlobalChecks:
         s010_issues = [issue for issue in issues if issue.rule.code == "S010"]
         assert len(s010_issues) == 1
         assert "never_used" in s010_issues[0].context.lower()
+
+    def test_goto_inside_set_value_is_not_a_label_reference(self) -> None:
+        """A GOTO written into a SET value is not a label reference."""
+        lines = [
+            "@echo off",
+            'set "runner=goto:missing"',
+            "exit /b 0",
+            ":missing",
+            "exit /b 1",
+        ]
+        issues = _check_global_style_rules(lines, "test.cmd")
+        s010_issues = [issue for issue in issues if issue.rule.code == "S010"]
+        assert len(s010_issues) == 1
+        assert "missing" in s010_issues[0].context.lower()
+        assert _goto_and_call_label_names('set "runner=goto:missing"') == set()
+        assert _goto_and_call_label_names("if exist x goto:missing") == {"missing"}
+        assert _goto_and_call_label_names("del *.* & goto:eof") == {"eof"}
 
     def test_for_f_noprofile_command_does_not_trigger_w036(self) -> None:
         """usebackq backtick commands are not data files (issue #37)."""
@@ -4837,6 +4861,16 @@ class TestEmbeddedScriptDetection:  # pylint: disable=too-few-public-methods
         skip_lines = _detect_embedded_script_blocks(lines)
         assert skip_lines == {7, 8, 9, 10, 11, 12}
         assert not _check_nested_paren_mismatch(lines, skip_lines)
+
+    def test_quoted_set_of_scope_variable_stays_batch(self) -> None:
+        """set \"message=$env:TEMP\" is batch, so the next line is linted."""
+        lines = [
+            "@echo off",
+            'set "message=$env:TEMP"',
+            "echo %message%",
+            "del *.* /q /s",
+        ]
+        assert 2 not in _detect_embedded_script_blocks(lines)
         # A line that is only ) is not a syntax error, with or without the skip.
         bare = _check_nested_paren_mismatch(lines)
         assert not any(issue.rule.code == "E001" for issue in bare)
