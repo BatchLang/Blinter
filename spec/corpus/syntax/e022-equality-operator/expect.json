@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "SET /A has no equality operator, so 1==1 is E022",
+  "lines": {
+    "2": [
+      "E022"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E022"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

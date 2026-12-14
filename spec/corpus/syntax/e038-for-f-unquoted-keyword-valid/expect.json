@@ -1,0 +1,13 @@
+{
+  "description": "Caret-escaped tokens= and a bare usebackq still run (E038 negative)",
+  "rules": [],
+  "lines": {},
+  "must_not": [
+    "E038"
+  ],
+  "config": {},
+  "oracle": "run",
+  "tags": [
+    "syntax"
+  ]
+}

@@ -13,6 +13,8 @@ The default failure threshold is Security. Error and Security findings make the 
 | 1 | A finding at or above the failure threshold, a stale baseline entry, a CLI or path error, no processable files, any skipped primary target, a followed script that could not be read, or every discovered file failed to read |
 | 2 | Unexpected internal error |
 
+`--update-baseline` exits 0 after a successful rewrite even when findings are at or above the threshold. It exits 1 when a file could not be processed or the baseline could not be written.
+
 The threshold is a ranking, not a set. From most to least severe it is Error, Security, Warning, Performance, Style. `--fail-on error` fails only on Error findings and ignores Security findings.
 
 Only findings in the files you pass, or discover in a directory, change the exit code. With `--follow-calls`, findings in a called script that was read are still reported in the text, JSON, and SARIF output, but they never change the exit code. A followed script that cannot be read is skipped and the run exits 1.

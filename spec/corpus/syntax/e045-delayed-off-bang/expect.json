@@ -1,16 +1,12 @@
 {
   "config": {},
-  "description": "!name! is literal text while delayed expansion is off (E045)",
-  "lines": {
-    "4": [
-      "E045"
-    ]
-  },
-  "must_not": [],
-  "oracle": "run",
-  "rules": [
+  "description": "VER ignores a literal !name! while delayed expansion is off",
+  "lines": {},
+  "must_not": [
     "E045"
   ],
+  "oracle": "run",
+  "rules": [],
   "tags": [
     "syntax"
   ]

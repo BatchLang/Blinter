@@ -12,7 +12,10 @@ from blinter.checkers.cmd_extended import (
     _split_amp_commands,
     check_extended_warning_line,
 )
-from blinter.checkers.warnings_compat import _check_compatibility_warnings
+from blinter.checkers.warnings_compat import (
+    _check_compatibility_warnings,
+    _if_segment_has_leading_zero,
+)
 from blinter.constants import PSEUDO_ENV_VARS
 from blinter.logging_config import logger
 from blinter.models import LintIssue
@@ -512,59 +515,51 @@ def _outside_percent_expansions(text: str) -> str:
     return re.sub(r"![^!\r\n]*!", " ", blanked)
 
 
+def _set_a_segments(stripped: str) -> list[str]:
+    """Return each ``set /a`` command on the line, with a leading ``@`` removed."""
+    segments: list[str] = []
+    for segment in _split_amp_commands(stripped):
+        body = segment.strip()
+        while body.startswith("@"):
+            body = body[1:].lstrip()
+        if re.match(r"set\s+/a\b", body, re.IGNORECASE):
+            segments.append(body)
+    return segments
+
+
 def _check_set_a_octal_literal(
     stripped: str, line_num: int, lines: list[str] | None = None
 ) -> List[LintIssue]:
     """Check SET /A leading-zero octal literals (W045)."""
-    if re.match(
-        r"set\s+/a\b", stripped, re.IGNORECASE
-    ) and _SET_A_OCTAL_TOKEN_RE.search(_outside_percent_expansions(stripped)):
-        return [
-            LintIssue(
-                line_number=line_num,
-                rule=RULES["W045"],
-                context="SET /A interprets leading-zero values as octal",
-            )
-        ]
-    if lines is None or re.match(r"set\s+/a\b", stripped, re.IGNORECASE) is None:
+    segments = _set_a_segments(stripped)
+    for segment in segments:
+        if _SET_A_OCTAL_TOKEN_RE.search(_outside_percent_expansions(segment)):
+            return [
+                LintIssue(
+                    line_number=line_num,
+                    rule=RULES["W045"],
+                    context="SET /A interprets leading-zero values as octal",
+                )
+            ]
+    if lines is None or not segments:
         return []
     trapped = _octal_trap_names(lines, line_num)
-    for name in _set_a_operand_names(stripped):
-        if name.lower() not in trapped:
-            continue
-        logger.debug("W045 octal trap variable %s on line %s", name, line_num)
-        return [
-            LintIssue(
-                line_number=line_num,
-                rule=RULES["W045"],
-                context=(
-                    f"SET /A reads {name} as octal; a value such as 08 "
-                    "drops the 8 and becomes 0"
-                ),
-            )
-        ]
+    for segment in segments:
+        for name in _set_a_operand_names(segment):
+            if name.lower() not in trapped:
+                continue
+            logger.debug("W045 octal trap variable %s on line %s", name, line_num)
+            return [
+                LintIssue(
+                    line_number=line_num,
+                    rule=RULES["W045"],
+                    context=(
+                        f"SET /A reads {name} as octal; a value such as 08 "
+                        "drops the 8 and becomes 0"
+                    ),
+                )
+            ]
     return []
-
-
-_LEADING_ZERO_LHS_RE = re.compile(
-    r"\b0+\d+\b\s+(?:equ|neq|==|!=|lss|leq|gtr|geq)\b",
-    re.IGNORECASE,
-)
-_LEADING_ZERO_RHS_RE = re.compile(
-    r"\b(?:equ|neq|==|!=|lss|leq|gtr|geq)\s+0+\d+\b",
-    re.IGNORECASE,
-)
-
-
-def _if_segment_has_leading_zero(segment: str) -> bool:
-    """Return True when one IF command compares an unquoted leading-zero number."""
-    body = segment.strip().lstrip("@").lstrip("(").strip()
-    if not re.match(r"if\b", body, re.IGNORECASE):
-        return False
-    return (
-        _LEADING_ZERO_LHS_RE.search(body) is not None
-        or _LEADING_ZERO_RHS_RE.search(body) is not None
-    )
 
 
 def _check_unquoted_numeric_if_compare(stripped: str, line_num: int) -> List[LintIssue]:
@@ -580,7 +575,7 @@ def _check_unquoted_numeric_if_compare(stripped: str, line_num: int) -> List[Lin
         LintIssue(
             line_number=line_num,
             rule=RULES["W046"],
-            context="Unquoted numeric IF comparisons use numeric equality semantics",
+            context="IF comparison reads a leading zero as octal",
         )
     ]
 

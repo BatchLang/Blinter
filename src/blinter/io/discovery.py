@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import stat
 from typing import List, Optional, Union
 
 from blinter.constants import MAX_SCAN_FILES
@@ -9,7 +10,20 @@ from blinter.logging_config import logger
 
 _BATCH_SUFFIXES = frozenset({".bat", ".cmd"})
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+_FILE_ATTRIBUTE_DIRECTORY = 0x10
 _IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
+_RESERVED_DOS_DEVICES = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        "conin$",
+        "conout$",
+        *(f"com{number}" for number in range(1, 10)),
+        *(f"lpt{number}" for number in range(1, 10)),
+    }
+)
 
 
 def _path_text(path: Path | str) -> str:
@@ -50,9 +64,23 @@ def is_device_path(path: Path | str) -> bool:
     return not (len(rest) >= 2 and rest[0].isalpha() and rest[1] == ":")
 
 
+def is_reserved_device_name(path: Path | str) -> bool:
+    """Return True when the final component is a DOS device such as ``NUL.bat``.
+
+    Windows opens ``C:\\scan\\NUL.bat`` as ``\\\\.\\NUL``. ``COM1.bat`` can
+    block on the serial port. The check uses the name only.
+    """
+    text = _path_text(path).rstrip("\\")
+    name = text.split("\\")[-1].rstrip(" .")
+    if ":" in name:
+        name = name.split(":", 1)[0]
+    stem = name.split(".", 1)[0].lower()
+    return bool(stem) and stem in _RESERVED_DOS_DEVICES
+
+
 def refuses_open(path: Path | str) -> bool:
     """Return True when the path must not be resolved or tested for existence."""
-    return is_unc_path(path) or is_device_path(path)
+    return is_unc_path(path) or is_device_path(path) or is_reserved_device_name(path)
 
 
 _MAX_SYMLINK_HOPS = 40
@@ -158,18 +186,35 @@ def _chain_from(start: Path, root: Optional[Path]) -> bool:
     return True
 
 
+def _components_from_anchor(path: Path) -> tuple[Path, ...]:
+    """Return ``path`` and each ancestor, starting at the drive or UNC anchor.
+
+    ``..`` is collapsed first. cmd.exe does that before it follows a junction,
+    so ``junction\\..\\inside.bat`` does not name the junction.
+    """
+    parts = _lexical_path(path).parts
+    if not parts:
+        return ()
+    current = Path(parts[0])
+    built: list[Path] = [current]
+    for part in parts[1:]:
+        current = current / part
+        built.append(current)
+    return tuple(built)
+
+
 def _ancestor_chain_blocks(path: Path) -> bool:
-    """Return True when ``path`` or an ancestor is a link that must not be opened."""
-    current = path
-    for _step in range(64):
-        if _chain_from(current, None):
+    """Return True when ``path`` or an ancestor is a link that must not be opened.
+
+    The walk starts at the anchor. An escaping junction returns before any
+    component nested under it is stated.
+    """
+    for component in _components_from_anchor(path):
+        if refuses_open(component) or _link_leaves_parent(component):
             return True
-        parent = current.parent
-        if parent == current:
-            return False
-        current = parent
-    logger.debug("Parent walk exceeded 64 steps at %s", path)
-    return True
+        if _chain_from(component, None):
+            return True
+    return False
 
 
 def _chain_under_root(path: Path, root: Path) -> bool:
@@ -182,13 +227,87 @@ def _chain_under_root(path: Path, root: Path) -> bool:
     if not _lexically_inside(path, root):
         logger.debug("Path is lexically outside scan root: %s", path)
         return True
-    relative = _lexical_path(path).relative_to(_lexical_path(root))
-    current = _lexical_path(root)
+    root_lexical = _lexical_path(root)
+    if container_escapes(root_lexical):
+        return True
+    relative = _lexical_path(path).relative_to(root_lexical)
+    current = root_lexical
     for part in relative.parts:
         current = current / part
+        if refuses_open(current) or _link_leaves_parent(current):
+            return True
         if _chain_from(current, root):
             return True
     return False
+
+
+def _link_leaves_parent(path: Path) -> bool:
+    """True when ``path`` is a link whose target sits outside its parent.
+
+    ``lstat`` and ``readlink`` do not open the target. A junction from
+    ``Application Data`` to ``AppData\\Roaming`` stays inside the parent.
+    """
+    try:
+        target = _symlink_target(path)
+    except OSError as link_error:
+        logger.debug("Could not read link %s: %s", path, link_error)
+        return True
+    if target is None:
+        return False
+    parent = path.parent
+    if parent == path:
+        return False
+    inside = _lexically_inside(target, parent)
+    if not inside:
+        logger.debug("Link target leaves parent: %s -> %s", path, target)
+    return not inside
+
+
+def container_escapes(path: Path | str) -> bool:
+    """True when a directory from the anchor through ``path`` leaves via a junction.
+
+    The walk stops at the first escaping link or reserved device name, so a
+    nested file is not stated. ``..`` is collapsed first.
+    """
+    for component in _components_from_anchor(Path(path)):
+        if refuses_open(component) or _link_leaves_parent(component):
+            return True
+    return False
+
+
+def _is_directory_link(path: Path) -> bool:
+    """True when ``path`` is a directory symlink or junction."""
+    try:
+        target = _symlink_target(path)
+    except OSError as link_error:
+        logger.debug("Could not classify %s: %s", path, link_error)
+        return True
+    if target is None:
+        return False
+    try:
+        stat_result = path.lstat()
+    except OSError as link_error:
+        logger.debug("Could not stat %s: %s", path, link_error)
+        return True
+    attributes: object = getattr(stat_result, "st_file_attributes", 0)
+    if isinstance(attributes, int) and not isinstance(attributes, bool):
+        return bool(attributes & _FILE_ATTRIBUTE_DIRECTORY)
+    return stat.S_ISDIR(stat_result.st_mode)
+
+
+def lexical_link_root(path: Path | str) -> Optional[Path]:
+    """Return the lexical directory when ``path`` is reached through a directory link.
+
+    ``None`` means there is no directory junction on the last step, so the
+    caller may resolve a normal path or a file symlink.
+    """
+    lexical = _lexical_path(Path(path))
+    if _is_directory_link(lexical):
+        return lexical
+    parent = lexical.parent
+    if parent != lexical and _is_directory_link(parent):
+        return parent
+    return None
 
 
 def symlink_chain_blocks(path: Path, root: Path | str | None = None) -> bool:
@@ -197,7 +316,8 @@ def symlink_chain_blocks(path: Path, root: Path | str | None = None) -> bool:
     A symlink or directory junction is inspected with ``readlink`` before
     ``resolve`` or ``exists``. A UNC or device target is refused. When ``root``
     is set, a path or link target that is lexically outside that directory is
-    refused as well. Components above ``root`` are left alone.
+    refused as well. An escaping junction above ``root`` is refused before a
+    file under that root is stat'd.
     """
     root_path = Path(root) if isinstance(root, str) else root
     if refuses_open(path):
@@ -331,7 +451,7 @@ def find_batch_files(
         )
     if root is not None and symlink_chain_blocks(path_obj, root):
         return []
-    if symlink_chain_blocks(path_obj):
+    if container_escapes(path_obj) or symlink_chain_blocks(path_obj):
         raise ValueError(
             f"Path was not opened: '{path}'. UNC and device paths are not scanned."
         )
@@ -376,6 +496,9 @@ def _is_batch_file(path: Path) -> bool:
     """Return True for a real batch file, not a symlink to one."""
     if path.suffix.lower() not in _BATCH_SUFFIXES:
         return False
+    if refuses_open(path):
+        logger.debug("Skipping device path %s", path)
+        return False
     try:
         if path.is_symlink():
             return False
@@ -383,8 +506,12 @@ def _is_batch_file(path: Path) -> bool:
     except PermissionError:
         logger.debug("Cannot stat %s", path)
         raise
-    except OSError:
+    except FileNotFoundError:
+        logger.debug("Batch path disappeared before it could be classified: %s", path)
         return False
+    except OSError:
+        logger.warning("Cannot classify batch path %s", path)
+        raise
 
 
 def _collect_batch_files(root: Path, *, recursive: bool) -> List[Path]:

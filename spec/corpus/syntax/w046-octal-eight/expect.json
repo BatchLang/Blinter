@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "010 EQU 8 is numeric, so the leading zero is W046",
+  "lines": {
+    "2": [
+      "W046"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "W046"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

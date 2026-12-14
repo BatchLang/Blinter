@@ -1,0 +1,29 @@
+{
+  "description": "FOR /F tokens=0 and 00 are invalid (E038)",
+  "rules": [
+    "E038"
+  ],
+  "lines": {
+    "2": [
+      "E038"
+    ],
+    "3": [
+      "E038"
+    ],
+    "4": [
+      "E038"
+    ],
+    "5": [
+      "E038"
+    ],
+    "6": [
+      "E038"
+    ]
+  },
+  "must_not": [],
+  "config": {},
+  "oracle": "run",
+  "tags": [
+    "syntax"
+  ]
+}

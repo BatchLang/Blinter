@@ -1,0 +1,26 @@
+{
+  "config": {},
+  "description": "FOR /F, /L, /D, and /R still require %% in a batch file",
+  "lines": {
+    "2": [
+      "E020"
+    ],
+    "3": [
+      "E020"
+    ],
+    "4": [
+      "E020"
+    ],
+    "5": [
+      "E020"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E020"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

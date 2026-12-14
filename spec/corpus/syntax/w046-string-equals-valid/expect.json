@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "== always compares text, so 000 == 0 is not W046",
+  "lines": {},
+  "must_not": [
+    "W046"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

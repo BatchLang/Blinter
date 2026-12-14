@@ -3,6 +3,10 @@
 import re
 from typing import List
 
+from blinter.checkers.advanced.set_a import (
+    _check_set_a_arithmetic,
+    _check_set_a_quoting,
+)
 from blinter.logging_config import logger
 from blinter.models import LintIssue
 from blinter.parsing.context import (
@@ -25,10 +29,18 @@ _FOR_F_OPTIONS_RE = re.compile(
     re.IGNORECASE,
 )
 _FOR_LOOP_VAR_RE = re.compile(r"%%([a-zA-Z])", re.IGNORECASE)
-_FOR_BODY_VAR_RE = re.compile(r"%%([a-zA-Z])")
+_FOR_BODY_VAR_RE = re.compile(r"%%(?:~[a-zA-Z]*)?([a-zA-Z])")
+_FOR_DO_WORD_RE = re.compile(r"\sdo\s")
+_FOR_LOOP_VAR_SYNTAX_RE = re.compile(r"""(?ix)
+    \bfor\s+
+    (?:
+        /f\b(?:\s+(?:"[^"]*"|'[^']*'|\S+))?\s+
+        | /[ldr]\b(?:\s+(?:"[^"]*"|'[^']*'|(?!(?:%%?[a-zA-Z])\s+in\b)\S+))?\s+
+    )?
+    (?P<var>%%?[a-zA-Z])\s+in\s*\(
+    """)
 _SKIP_VARIABLE_RE = re.compile(r"(?:%[^%]+%|![^!]+!)")
 _INNER_FOR_F_RE = re.compile(r"\bfor\s+/f\b", re.IGNORECASE)
-_SET_A_COMMAND_RE = re.compile(r"^\s*set\s+/a\s+(.*)$", re.IGNORECASE)
 
 
 def _is_valid_for_f_skip_value(skip_value: str) -> bool:
@@ -43,6 +55,34 @@ def _for_f_options_string(line: str) -> str:
     if not match:
         return ""
     return str(match.group(1) or match.group(2) or "")
+
+
+def _for_f_options_use_single_quotes(line: str) -> bool:
+    """True when the FOR /F option word is wrapped in single quotes.
+
+    cmd.exe only accepts a double-quoted options string. ``'tokens=1'`` exits 255.
+    A caret-escaped ``tokens^=1`` and a bare ``usebackq`` are not this form.
+    """
+    match = _FOR_F_OPTIONS_RE.search(line)
+    if match is None:
+        return False
+    bare = match.group(2)
+    return isinstance(bare, str) and bare.startswith("'")
+
+
+def _tokens_value_has_zero(tokens_value: str) -> bool:
+    """True when a tokens= number is only zeros.
+
+    ``tokens=0`` and ``tokens=00`` make cmd.exe reject the line. ``tokens=01``
+    is token 1 and runs. ``tokens=10`` is token 10.
+    """
+    found: object = re.findall(r"\d+", tokens_value)
+    if not isinstance(found, list):
+        return False
+    for number in found:
+        if isinstance(number, str) and set(number) == {"0"}:
+            return True
+    return False
 
 
 def _for_f_token_slot_count(tokens_value: str) -> int:
@@ -84,6 +124,14 @@ def _check_for_f_suboptions(line: str, line_number: int) -> List[LintIssue]:
     options = _for_f_options_string(line)
     if not options:
         return []
+    if _for_f_options_use_single_quotes(line):
+        return [
+            LintIssue(
+                line_number,
+                RULES["E038"],
+                context="FOR /F options must be enclosed in double quotes",
+            )
+        ]
 
     issues: List[LintIssue] = []
 
@@ -112,6 +160,14 @@ def _check_for_f_suboptions(line: str, line_number: int) -> List[LintIssue]:
                     context="FOR /F tokens= contains invalid non-numeric characters",
                 )
             )
+        elif _tokens_value_has_zero(literal_tokens):
+            issues.append(
+                LintIssue(
+                    line_number,
+                    RULES["E038"],
+                    context="FOR /F tokens= counts from 1",
+                )
+            )
         else:
             for range_match in re.finditer(r"(\d+)-(\d+)", tokens_value):
                 start = int(range_match.group(1))
@@ -130,42 +186,35 @@ def _check_for_f_suboptions(line: str, line_number: int) -> List[LintIssue]:
 
 
 def _for_in_close_index(text: str) -> int | None:
-    """Return the index of the ')' that closes FOR IN (, if present."""
+    """Return the index of the ')' that closes FOR IN (, if present.
+
+    The first unquoted ')' closes the set. '(' does not nest. cmd.exe reports
+    ``The system cannot find the file 'echo (hi`` for
+    ``in ('echo (hi) do echo %%b')``.
+    """
     open_match = re.search(r"\bin\s*\(", text, re.IGNORECASE)
     if not open_match:
         return None
-    start = open_match.end()
-    depth = 1
     quote = ""
-    index = start
-    while index < len(text):
+    index = open_match.end()
+    length = len(text)
+    while index < length:
         char = text[index]
         if quote:
             if char == quote:
                 quote = ""
             index += 1
             continue
-        if char == "^":
+        if char == "^" and index + 1 < length:
             index += 2
             continue
-        if char in ('"', "'", "`"):
+        if char == '"':
             quote = char
             index += 1
             continue
-        if char == "(":
-            depth += 1
-        elif char == ")":
-            depth -= 1
-            if depth == 0:
-                return index
+        if char == ")":
+            return index
         index += 1
-    fallback = re.search(r"\bin\s*\(([^)]*)\)", text, re.IGNORECASE)
-    if fallback:
-        logger.debug(
-            "FOR /F parentheses did not balance; using first-close fallback: %s",
-            text.strip(),
-        )
-        return fallback.end() - 1
     return None
 
 
@@ -234,7 +283,7 @@ def _check_for_f_token_overflow(
 ) -> List[LintIssue]:
     """Warn when DO body references FOR /F vars beyond tokens= count (W063)."""
     lowered = line.lower()
-    if "/f" not in lowered or " do " not in lowered:
+    if "/f" not in lowered or _FOR_DO_WORD_RE.search(lowered) is None:
         return []
 
     options = _for_f_options_string(line)
@@ -739,19 +788,18 @@ def _invalid_percent_tilde_modifier_chars(interior: str) -> set[str]:
 def _check_for_loop_var_syntax(stripped: str, line_number: int) -> List[LintIssue]:
     """Check FOR loop variable syntax (E020)."""
     issues: List[LintIssue] = []
-    for_pattern = r"for\s+%%?([a-zA-Z])\s+in\s*\("
-
-    for match in re.finditer(for_pattern, stripped, re.IGNORECASE):
-        # In batch files, should use %%i, on command line %i
-        var_syntax = match.group(0)
-        if "%%" not in var_syntax:
-            issues.append(
-                LintIssue(
-                    line_number=line_number,
-                    rule=RULES["E020"],
-                    context="FOR loop variable should use %% in batch files",
-                )
+    for match in _FOR_LOOP_VAR_SYNTAX_RE.finditer(stripped):
+        # In a batch file the loop variable is %%, not the command-line %.
+        var_syntax = match.group("var")
+        if not isinstance(var_syntax, str) or var_syntax.startswith("%%"):
+            continue
+        issues.append(
+            LintIssue(
+                line_number=line_number,
+                rule=RULES["E020"],
+                context="FOR loop variable should use %% in batch files",
             )
+        )
 
     return issues
 
@@ -803,64 +851,6 @@ def _check_string_operation_syntax(stripped: str, line_number: int) -> List[Lint
     return issues
 
 
-def _unquoted_set_a_has_special(expression: str) -> bool:
-    """Return True when cmd.exe will not hand ``^&|<>`` to SET /A.
-
-    ``^^`` is XOR. ``^&``, ``^|``, ``^<`` and ``^>`` are those operators.
-    ``set /a bitAnd=3^&6`` stores 2. A caret before any other character is
-    discarded (``5^2`` becomes 52), and a bare operator splits the command.
-    Parentheses are grouping.
-    """
-    in_quotes = False
-    index = 0
-    length = len(expression)
-    while index < length:
-        char = expression[index]
-        if char == '"':
-            in_quotes = not in_quotes
-            index += 1
-            continue
-        if in_quotes:
-            index += 1
-            continue
-        if char == "^":
-            nxt = expression[index + 1] if index + 1 < length else ""
-            if nxt == "^" or nxt in "&|<>":
-                index += 2
-                continue
-            logger.debug("SET /A caret does not escape %r", nxt)
-            return True
-        if char in "&|<>":
-            logger.debug("SET /A has a bare operator %r", char)
-            return True
-        index += 1
-    return False
-
-
-def _check_set_a_quoting(stripped: str, line_number: int) -> List[LintIssue]:
-    """Check SET /A syntax (E023)."""
-    match = _SET_A_COMMAND_RE.match(stripped)
-    if match is None:
-        return []
-    tail = str(match.group(1) or "")
-    if tail.lstrip().startswith('"'):
-        return []
-    if not _unquoted_set_a_has_special(tail):
-        return []
-    logger.debug(
-        "E023 unquoted SET /A special on line %d: %s",
-        line_number,
-        stripped,
-    )
-    return [
-        LintIssue(
-            line_number=line_number,
-            rule=RULES["E023"],
-            context="SET /A with special characters should be quoted",
-        )
-    ]
-
-
 def _check_advanced_vars(lines: List[str]) -> List[LintIssue]:
     """Check for advanced variable expansion syntax issues (E017-E022)."""
     issues: List[LintIssue] = []
@@ -872,82 +862,5 @@ def _check_advanced_vars(lines: List[str]) -> List[LintIssue]:
         issues.extend(_check_string_operation_syntax(stripped, i))
         issues.extend(_check_set_a_quoting(stripped, i))
         issues.extend(_check_set_a_arithmetic(stripped, i))
-
-    return issues
-
-
-_VALID_SET_A_OPERATOR_PAIRS: frozenset[str] = frozenset(
-    {
-        "+=",
-        "-=",
-        "*=",
-        "/=",
-        "%=",
-        "==",
-        "!=",
-        ">=",
-        "<=",
-        "&&",
-        "||",
-        "<<",
-        ">>",
-    }
-)
-
-
-_SET_A_ASSIGN_SPLIT = re.compile(
-    r"^(?P<lhs>.+?)(?P<op>=|[+\-*/%]?=)(?P<rhs>.+)$",
-    re.IGNORECASE,
-)
-
-
-def _normalize_set_a_rhs(rhs: str) -> str:
-    """Normalize SET /A RHS before operator validation."""
-    normalized = rhs
-    normalized = re.sub(r"%%[~]?[a-zA-Z0-9]+", "0", normalized, flags=re.IGNORECASE)
-    normalized = re.sub(r"![^!]+!", "0", normalized)
-    normalized = re.sub(r"%[^%]*%", "0", normalized)
-    normalized = re.sub(r"%~[0-9a-zA-Z]+", "0", normalized, flags=re.IGNORECASE)
-    normalized = re.sub(r"%%", "%", normalized)
-    return normalized
-
-
-def _set_a_has_bad_ops(expression: str) -> bool:
-    """Return True when expression contains an invalid adjacent operator pair."""
-    operator_chars = "=+-*/%<>!&|"
-    for index in range(len(expression) - 1):
-        first = expression[index]
-        second = expression[index + 1]
-        if first in operator_chars and second in operator_chars:
-            pair = first + second
-            if pair in _VALID_SET_A_OPERATOR_PAIRS:
-                continue
-            # 5*-1 is a unary sign after another operator. ++ and -- stay invalid.
-            if second in "+-" and first not in "+-":
-                continue
-            return True
-    return False
-
-
-def _check_set_a_arithmetic(stripped: str, line_number: int) -> List[LintIssue]:
-    """Check SET /A arithmetic syntax (E022)."""
-    issues: List[LintIssue] = []
-    seta_match = re.match(r"set\s+/a\s+(.+)", stripped, re.IGNORECASE)
-    if not seta_match:
-        return issues
-
-    expression = str(seta_match.group(1)).strip().strip('"')
-    assign_match = _SET_A_ASSIGN_SPLIT.match(expression)
-    rhs = assign_match.group("rhs") if assign_match else expression
-    rhs = re.sub(r"^\s*(?:[^\\^]|^)[&|].*$", "", rhs).strip()
-
-    if _set_a_has_bad_ops(_normalize_set_a_rhs(rhs)):
-        issues.append(
-            LintIssue(
-                line_number=line_number,
-                rule=RULES["E022"],
-                context="Invalid operator sequence in SET /A expression",
-            )
-        )
 
     return issues

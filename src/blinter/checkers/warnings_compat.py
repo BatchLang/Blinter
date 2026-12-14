@@ -7,6 +7,11 @@ from typing import (
 )
 
 from blinter.models import LintIssue
+from blinter.parsing.context import (
+    _if_command_index,
+    _skip_if_modifiers,
+    _split_tokens,
+)
 from blinter.patterns import (
     ARCHITECTURE_SPECIFIC_PATTERNS,
     OLDER_WINDOWS_COMMANDS,
@@ -211,3 +216,44 @@ def _check_compatibility_warnings(  # pylint: disable=unused-argument
         )
 
     return issues
+
+
+_W046_OPERATORS = frozenset({"equ", "neq", "lss", "leq", "gtr", "geq"})
+
+
+def _is_leading_zero_octal(token: str) -> bool:
+    """Return True for an octal literal such as 010. 09 is not octal."""
+    if len(token) < 2 or not token.startswith("0"):
+        return False
+    return token.isdigit() and all(char in "01234567" for char in token)
+
+
+def _if_predicate_has_leading_zero(tokens: list[str], index: int) -> bool:
+    """Return True when this IF predicate is an octal EQU-style comparison."""
+    cursor = _skip_if_modifiers(tokens, index + 1)
+    if cursor + 2 >= len(tokens):
+        return False
+    operator = tokens[cursor + 1]
+    if operator.lower() not in _W046_OPERATORS:
+        return False
+    lhs, rhs = tokens[cursor], tokens[cursor + 2]
+    if lhs.startswith('"') or rhs.startswith('"'):
+        return False
+    if not lhs.isdigit() or not rhs.isdigit():
+        return False
+    return _is_leading_zero_octal(lhs) or _is_leading_zero_octal(rhs)
+
+
+def _if_segment_has_leading_zero(segment: str) -> bool:
+    """Return True when an IF condition, not a later command, uses octal."""
+    body = segment.strip().lstrip("@").lstrip("(").strip()
+    tokens = _split_tokens(body)
+    index = 0
+    while index < len(tokens) and tokens[index].lower() == "if":
+        if _if_predicate_has_leading_zero(tokens, index):
+            return True
+        end = _if_command_index(tokens, index)
+        if end <= index:
+            break
+        index = end
+    return False

@@ -228,6 +228,7 @@ def _is_in_subroutine_context(
 
 
 _SET_VAR_NAME = r"[A-Za-z0-9_@]+"
+_SET_A_ASSIGN_OP = r"(?:<<|>>|[+\-*/%&|^])?"
 # CALL :label varname — first argument names a variable set via SET "%1=" in :label
 _CALL_LABEL_VAR_PATTERN = re.compile(
     rf"\bcall\s*:\w+\s+({_SET_VAR_NAME})\b",
@@ -250,13 +251,13 @@ def _set_assignment_patterns() -> List[str]:
         rf'\bset\s+/p\s+"({vn})=',
         rf"\bset\s+/a\s+({vn})=",
         rf'\bset\s+/a\s+"({vn})=',
-        rf"\bset\s+/a\s+({vn})[+\-*/%]?=",
-        rf'\bset\s+/a\s+"({vn})[+\-*/%]?=',
+        rf"\bset\s+/a\s+({vn}){_SET_A_ASSIGN_OP}=",
+        rf'\bset\s+/a\s+"({vn}){_SET_A_ASSIGN_OP}=',
     ]
 
 
 _SET_A_COMMA_NAME_RE = re.compile(
-    rf",\s*({_SET_VAR_NAME})(?:[+\-*/%])?=",
+    rf",\s*({_SET_VAR_NAME}){_SET_A_ASSIGN_OP}=",
     re.IGNORECASE,
 )
 

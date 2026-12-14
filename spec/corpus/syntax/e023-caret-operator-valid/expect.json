@@ -2,7 +2,7 @@
   "config": {},
   "description": "Caret-escaped SET /A operators reach the arithmetic (E023 and E029 negative)",
   "lines": {},
-  "must_not": ["E023", "E029"],
+  "must_not": ["E022", "E023", "E029"],
   "oracle": "run",
   "rules": [],
   "tags": ["syntax"]

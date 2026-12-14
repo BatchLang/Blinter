@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "Stacked SET /A signs and logical NOT are valid",
+  "lines": {},
+  "must_not": [
+    "E022"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

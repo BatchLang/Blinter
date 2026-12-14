@@ -1,0 +1,19 @@
+{
+  "config": {},
+  "description": "A leading @ does not hide a SET /A octal literal",
+  "lines": {
+    "2": [
+      "S029",
+      "W045"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "S029",
+    "W045"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

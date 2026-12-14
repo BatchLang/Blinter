@@ -1,0 +1,13 @@
+{
+  "description": "FOR /F tokens=01 is token 1 and tokens=10 is token 10 (E038 negative)",
+  "rules": [],
+  "lines": {},
+  "must_not": [
+    "E038"
+  ],
+  "config": {},
+  "oracle": "run",
+  "tags": [
+    "syntax"
+  ]
+}

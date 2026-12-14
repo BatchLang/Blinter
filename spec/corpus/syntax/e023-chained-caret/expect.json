@@ -1,0 +1,21 @@
+{
+  "config": {},
+  "description": "A later unquoted SET /A caret is still E023",
+  "lines": {
+    "2": [
+      "E023",
+      "E029"
+    ]
+  },
+  "must_not": [
+    "E022"
+  ],
+  "oracle": "run",
+  "rules": [
+    "E023",
+    "E029"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

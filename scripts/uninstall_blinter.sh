@@ -23,6 +23,8 @@ EXE=""
 MARKER=""
 WORK_DIR=""
 REMOVAL_FAILED=0
+PROFILE_RESTORE_FROM=""
+PROFILE_RESTORE_TO=""
 
 log() {
     printf '%s\n' "$*"
@@ -41,6 +43,9 @@ on_exit() {
     local status=$?
     trap - EXIT
     if [[ ${status} -ne 0 ]]; then
+        if [[ -n ${PROFILE_RESTORE_FROM} && -f ${PROFILE_RESTORE_FROM} && -n ${PROFILE_RESTORE_TO} ]]; then
+            cat -- "${PROFILE_RESTORE_FROM}" >"${PROFILE_RESTORE_TO}" || true
+        fi
         log ""
         log "+----------------------------------------------------------+"
         log "+ Uninstallation failed. Please review the errors above.   +"
@@ -165,12 +170,23 @@ remove_path_block_from() {
     fi
     # The caller runs this in an if, which turns off set -e, so each step reports its own failure.
     strip_path_block <"${file}" >"${stripped}" || return 1
-    # Write through the original path so permissions and symlinks survive.
     if cmp -s -- "${file}" "${stripped}"; then
         warn "The Blinter block in ${file} has no end marker, so it was left unchanged."
         return 1
     fi
-    cat -- "${stripped}" >"${file}" || return 1
+    # Copy through the original path so a symlink stays a symlink. Restore the backup if that copy fails.
+    local backup="${WORK_DIR}/profile.backup"
+    cp -p -- "${file}" "${backup}" || return 1
+    PROFILE_RESTORE_FROM=${backup}
+    PROFILE_RESTORE_TO=${file}
+    if ! cat -- "${stripped}" >"${file}"; then
+        cat -- "${backup}" >"${file}" || true
+        PROFILE_RESTORE_FROM=""
+        PROFILE_RESTORE_TO=""
+        return 1
+    fi
+    PROFILE_RESTORE_FROM=""
+    PROFILE_RESTORE_TO=""
     log "Blinter removed from ${file}"
 }
 

@@ -1,0 +1,19 @@
+{
+  "config": {},
+  "description": "A tab after DO does not hide the FOR body",
+  "lines": {
+    "2": [
+      "W035",
+      "W063"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "W035",
+    "W063"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -12,6 +12,7 @@ import warnings
 import pytest
 
 from blinter import (
+    BlinterConfig,
     LintIssue,
     find_batch_files,
     lint_batch_file,
@@ -23,6 +24,10 @@ from blinter.checkers.security import _check_security_issues
 from blinter.checkers.syntax import _check_syntax_errors
 from blinter.checkers.warnings import _check_warning_issues
 from blinter.constants import ABSOLUTE_MAX_LINE_LENGTH, MAX_LINE_LENGTH
+from blinter.engine.dependencies import (
+    _build_call_dependency_graph,
+    _collect_called_vars,
+)
 from blinter.io.discovery import (
     is_device_path,
     is_path_under_root,
@@ -574,6 +579,69 @@ class TestAdditionalErrorHandling:
                 os.unlink(temp_file_path)
 
 
+def _nested_escaping_layout(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Create ``parent\\link\\sub\\secret.bat`` where ``link`` leaves ``parent``.
+
+    Returns the secret path, ``link\\..\\inside.bat``, and the project directory.
+    """
+    project = tmp_path / "project"
+    parent = project / "parent"
+    outside = project / "other" / "sub"
+    parent.mkdir(parents=True)
+    outside.mkdir(parents=True)
+    (outside / "secret.bat").write_text("@echo off\n", encoding="utf-8")
+    (parent / "inside.bat").write_text("@echo off\n", encoding="utf-8")
+    if shutil.which("cmd") is None:
+        pytest.skip("cmd.exe is required to create a directory junction")
+    junction = parent / "link"
+    completed = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(junction), str(outside.parent)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        pytest.skip(f"junction creation failed: {completed.stderr}")
+    return (
+        junction / "sub" / "secret.bat",
+        parent / "link" / ".." / "inside.bat",
+        project,
+    )
+
+
+def _ban_secret_file_stats(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail if a path named ``secret.bat`` is stat'd, resolved, or existence-tested."""
+    real_lstat = Path.lstat
+    real_is_symlink = Path.is_symlink
+    real_resolve = Path.resolve
+    real_exists = Path.exists
+
+    def reject_secret(self: Path) -> None:
+        if self.name == "secret.bat":
+            raise AssertionError(f"stated file outside the junction parent: {self}")
+
+    def guarded_lstat(self: Path) -> os.stat_result:
+        reject_secret(self)
+        return real_lstat(self)
+
+    def guarded_is_symlink(self: Path) -> bool:
+        reject_secret(self)
+        return real_is_symlink(self)
+
+    def guarded_resolve(self: Path) -> Path:
+        reject_secret(self)
+        return real_resolve(self)
+
+    def guarded_exists(self: Path) -> bool:
+        reject_secret(self)
+        return real_exists(self)
+
+    monkeypatch.setattr(Path, "lstat", guarded_lstat)
+    monkeypatch.setattr(Path, "is_symlink", guarded_is_symlink)
+    monkeypatch.setattr(Path, "resolve", guarded_resolve)
+    monkeypatch.setattr(Path, "exists", guarded_exists)
+
+
 class TestDiscoverySandbox:
     """Test directory discovery containment."""
 
@@ -593,6 +661,17 @@ class TestDiscoverySandbox:
 
         outside_results = find_batch_files(outside_file, root=scan_dir.resolve())
         assert outside_results == []
+
+    def test_called_vars_skip_outside_file_before_stat(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A called-script scan does not stat a file that is outside the root."""
+        scan_dir = tmp_path / "project"
+        scan_dir.mkdir()
+        outside = tmp_path / "secret.bat"
+        outside.write_text("@echo off\n", encoding="utf-8")
+        _ban_secret_file_stats(monkeypatch)
+        assert not _collect_called_vars(outside, scan_root=str(scan_dir))
 
     def test_lint_batch_file_rejects_non_batch_extension(self, tmp_path: Path) -> None:
         """lint_batch_file rejects files that are not .bat or .cmd."""
@@ -669,11 +748,22 @@ class TestDiscoverySandbox:
         def fail_exists(self: Path) -> bool:
             raise AssertionError(f"exists called for {self}")
 
+        def fail_lstat(self: Path) -> os.stat_result:
+            raise AssertionError(f"lstat called for {self}")
+
         monkeypatch.setattr(Path, "exists", fail_exists)
+        monkeypatch.setattr(Path, "lstat", fail_lstat)
+        monkeypatch.setattr(Path, "is_symlink", fail_exists)
         with pytest.raises(ValueError, match="was not opened"):
             _validate_file_for_read(r"\\192.0.2.1\share\script.bat")
         with pytest.raises(ValueError, match="was not opened"):
             _validate_file_for_read(r"\\.\pipe\name.bat")
+        with pytest.raises(ValueError, match="was not opened"):
+            _validate_file_for_read(r"C:\scan\NUL.bat")
+        with pytest.raises(ValueError, match="was not opened"):
+            _validate_file_for_read(r"C:\scan\COM1.cmd")
+        with pytest.raises(ValueError, match="was not opened"):
+            lint_batch_file(r"C:\scan\NUL.bat")
 
     def test_directory_walk_does_not_follow_junction(self, tmp_path: Path) -> None:
         """A directory junction is not walked into another tree."""
@@ -701,6 +791,85 @@ class TestDiscoverySandbox:
             pytest.skip(f"junction creation failed: {completed.stderr}")
         names = {path.name for path in find_batch_files(scan_dir)}
         assert names == {"local.bat"}
+        secret = junction / "secret.bat"
+        with pytest.raises(ValueError, match="was not opened"):
+            lint_batch_file(str(secret), config=BlinterConfig(scan_root=str(scan_dir)))
+        with pytest.raises(ValueError, match="was not opened"):
+            lint_batch_file(str(secret))
+        with pytest.raises(ValueError, match="was not opened"):
+            find_batch_files(junction)
+        inside = scan_dir / "link" / ".." / "nested" / "local.bat"
+        lint_batch_file(str(inside), config=BlinterConfig(scan_root=str(scan_dir)))
+
+    def test_nested_escaping_junction_is_not_stated(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A file below an escaping junction is refused before that file is stat'd."""
+        secret, collapsed, project = _nested_escaping_layout(tmp_path)
+        _ban_secret_file_stats(monkeypatch)
+        with pytest.raises(ValueError, match="was not opened"):
+            lint_batch_file(str(secret))
+        with pytest.raises(ValueError, match="was not opened"):
+            lint_batch_file(str(secret), config=BlinterConfig(scan_root=str(project)))
+        junction = secret.parent.parent
+        with pytest.raises(ValueError, match="was not opened"):
+            lint_batch_file(str(secret), config=BlinterConfig(scan_root=str(junction)))
+        assert find_batch_files(secret, root=junction) == []
+        below = secret.parent
+        with pytest.raises(ValueError, match="was not opened"):
+            lint_batch_file(str(secret), config=BlinterConfig(scan_root=str(below)))
+        assert find_batch_files(secret, root=below) == []
+        assert not _build_call_dependency_graph([secret], scan_root=str(below))
+        assert not _collect_called_vars(secret, scan_root=str(below))
+        assert not _build_call_dependency_graph([secret], scan_root=str(project))
+        lint_batch_file(str(collapsed), config=BlinterConfig(scan_root=str(project)))
+
+    def test_junction_inside_parent_is_linted(self, tmp_path: Path) -> None:
+        """A junction whose target stays in the parent directory can be linted."""
+        parent = tmp_path / "parent"
+        keep = parent / "keep"
+        keep.mkdir(parents=True)
+        (keep / "local.bat").write_text("@echo off\n", encoding="utf-8")
+        if shutil.which("cmd") is None:
+            pytest.skip("cmd.exe is required to create a directory junction")
+        link = parent / "link"
+        completed = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(keep)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if completed.returncode != 0:
+            pytest.skip(f"junction creation failed: {completed.stderr}")
+        lint_batch_file(str(link / "local.bat"))
+
+    def test_stat_failure_is_not_a_silent_skip(self, tmp_path: Path) -> None:
+        """A directory scan must not exit as if a real batch file were absent."""
+        script = tmp_path / "visible.bat"
+        script.write_text("@echo off\n", encoding="utf-8")
+        real_is_file = Path.is_file
+
+        def fail_visible(self: Path) -> bool:
+            if self.name == "visible.bat":
+                raise OSError(13, "stat failed")
+            return real_is_file(self)
+
+        with patch.object(Path, "is_file", fail_visible):
+            with pytest.raises(OSError, match="stat failed"):
+                find_batch_files(str(tmp_path))
+
+    def test_vanished_batch_file_is_skipped(self, tmp_path: Path) -> None:
+        script = tmp_path / "visible.bat"
+        script.write_text("@echo off\n", encoding="utf-8")
+        real_is_file = Path.is_file
+
+        def missing_visible(self: Path) -> bool:
+            if self.name == "visible.bat":
+                raise FileNotFoundError(self)
+            return real_is_file(self)
+
+        with patch.object(Path, "is_file", missing_visible):
+            assert find_batch_files(str(tmp_path)) == []
 
     def test_baseline_accepts_blank_line_text(self, tmp_path: Path) -> None:
         """A finding on a blank line can be stored and loaded."""

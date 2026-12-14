@@ -48,7 +48,7 @@
 - **E040**: FOR block parenthesis must be on same line as DO
 - **E041**: SET /P missing variable assignment
 - **E042**: Text after closing parenthesis in block
-- **E043**: Double-colon comment inside parenthesized block
+- **E043**: Double-colon comment before ) ELSE
 - **E044**: ELSE on a new line
 - **E045**: Invalid internal command switch or argument
 - **E046**: Malformed stream redirection
@@ -100,7 +100,7 @@
 - **W043**: Process management without proper verification
 - **W044**: SET command spacing around equals
 - **W045**: SET /A leading zero octal literal
-- **W046**: Unquoted IF numeric comparison ambiguity
+- **W046**: IF comparison treats a leading zero as octal
 - **W047**: Substring expansion on empty variable
 - **W048**: FOR /F may skip empty delimited fields
 - **W049**: Assignment to pseudo-environment variable
@@ -241,7 +241,7 @@ Line 5: Missing '@ECHO OFF' at top of file (S001)
 ```
 
 ## Error Level Rules
-*Issues that will cause the script to fail or behave incorrectly*
+*Syntax and command errors. E006, an undefined variable, is a warning*
 
 ### Syntax Errors
 - **Nested parentheses**: Error on improper nesting and matching of parentheses
@@ -941,12 +941,12 @@ Line 5: Missing '@ECHO OFF' at top of file (S001)
   copy "C:\Very\Long\Path\With\Many\Directories\file.txt" "C:\Another\Very\Long\Destination\Path\file.txt"
   
   # Good - Use continuation
-  copy "C:\Very\Long\Path\With\Many\Directories\file.txt" ^
-       "C:\Another\Very\Long\Destination\Path\file.txt"
+  copy "%USERPROFILE%\Long\Path\With\Many\Directories\file.txt" ^
+       "%USERPROFILE%\Another\Long\Destination\Path\file.txt"
   ```
 
 ## Security Level Rules
-*Security-related issues that could pose risks*
+*Risky operations. SEC006, a hardcoded path, is a style finding rather than a vulnerability*
 
 ### Input Validation
 - **Command injection**: Detect potential injection vulnerabilities
@@ -1034,8 +1034,8 @@ Line 5: Missing '@ECHO OFF' at top of file (S001)
   copy file.txt ..\..\..\windows\system32\
   cd ..\..\..\sensitive\directory
   
-  # Good - Validate paths, use absolute paths
-  set "DEST_DIR=C:\Safe\Directory"
+  # Good - Validate paths, and keep them under a known root
+  set "DEST_DIR=%ProgramData%\Safe\Directory"
   copy file.txt "%DEST_DIR%\"
   ```
 

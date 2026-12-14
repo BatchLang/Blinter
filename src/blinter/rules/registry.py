@@ -267,8 +267,8 @@ RULES: Dict[str, Rule] = {
         code="E038",
         name="FOR /F invalid skip or tokens suboption",
         severity=RuleSeverity.ERROR,
-        explanation="FOR /F skip= must be a positive integer (1 or greater) and tokens= ranges must be ascending per FOR /?; invalid values cause cmd.exe syntax errors at parse time",
-        recommendation="Use skip=1 or higher for header lines; use ascending token ranges such as tokens=1-5 or tokens=2,4",
+        explanation="FOR /F skip= must be a positive integer (1 or greater). tokens= counts from 1, so 0 and 00 are syntax errors while 01 is token 1. The options string must use double quotes; single quotes are not accepted. Invalid values cause cmd.exe syntax errors at parse time",
+        recommendation="Use skip=1 or higher for header lines; use ascending token ranges such as tokens=1-5 or tokens=2,4, inside double quotes",
     ),
     "E039": Rule(
         code="E039",
@@ -300,10 +300,10 @@ RULES: Dict[str, Rule] = {
     ),
     "E043": Rule(
         code="E043",
-        name="Double-colon comment inside parenthesized block",
+        name="Double-colon comment before ) ELSE",
         severity=RuleSeverity.ERROR,
-        explanation="Inside a parenthesized block, cmd.exe treats :: as a label rather than a comment; labels in blocks break block parsing",
-        recommendation="Use REM for comments inside IF/FOR parenthesized blocks",
+        explanation="A :: remark inside a plain parenthesized block still runs the next command. The same remark makes ) else unexpected",
+        recommendation="Use REM inside a block that closes with ) ELSE",
     ),
     "E044": Rule(
         code="E044",
@@ -316,8 +316,8 @@ RULES: Dict[str, Rule] = {
         code="E045",
         name="Invalid internal command switch or argument",
         severity=RuleSeverity.ERROR,
-        explanation="Several cmd.exe internal commands accept only a documented set of slash-switches or no arguments at all; unknown switches and extra arguments fail at runtime",
-        recommendation="Use only documented switches (for example IF /I, CD /D, SET /A /P, EXIT /B, FOR /D /F /L /R, DATE /T, TIME /T, SHIFT /0-/8) and omit arguments for CLS, PAUSE, VER, POPD, and ENDLOCAL",
+        explanation="cmd.exe rejects an unknown slash-switch on an internal command. CLS, PAUSE, VER, POPD, and ENDLOCAL ignore extra words",
+        recommendation="Use only documented switches (for example IF /I, FOR /D /F /L /R, DATE /T, TIME /T). Extra words on CLS, PAUSE, VER, POPD, and ENDLOCAL are ignored",
     ),
     "E046": Rule(
         code="E046",
@@ -1193,10 +1193,10 @@ RULES: Dict[str, Rule] = {
     ),
     "W046": Rule(
         code="W046",
-        name="Unquoted IF numeric comparison ambiguity",
+        name="IF comparison treats a leading zero as octal",
         severity=RuleSeverity.WARNING,
-        explanation="Unquoted numeric IF comparisons use numeric semantics where 000 equals 0, unlike quoted string compares",
-        recommendation='Quote both sides for string semantics: IF "%var%"=="000"',
+        explanation="IF EQU, NEQ, LSS, LEQ, GTR, and GEQ read a leading zero as octal. 010 EQU 8 is true, and 000 EQU 0 is true. == compares the text, so 000==0 is false",
+        recommendation="Drop the leading zero, or quote both sides when the values are text",
     ),
     "W047": Rule(
         code="W047",

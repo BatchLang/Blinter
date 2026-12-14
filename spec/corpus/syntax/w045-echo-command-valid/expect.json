@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "010 after & is echo text, not a SET /A literal",
+  "lines": {
+    "2": [
+      "S019"
+    ]
+  },
+  "must_not": [
+    "W045"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

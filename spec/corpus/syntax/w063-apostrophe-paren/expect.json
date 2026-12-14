@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A parenthesis inside FOR /F single quotes ends the set",
+  "lines": {
+    "2": [
+      "W063"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "W063"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

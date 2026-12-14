@@ -1,6 +1,6 @@
 {
   "config": {},
-  "description": "Invalid internal command switches and extra args (E045)",
+  "description": "Invalid internal command switches (E045)",
   "lines": {
     "2": [
       "E045"

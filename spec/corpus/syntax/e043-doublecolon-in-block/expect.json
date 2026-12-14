@@ -1,16 +1,8 @@
 {
   "config": {},
-  "description": "Double-colon comment inside parenthesized block (E043)",
-  "lines": {
-    "3": [
-      "E043"
-    ]
-  },
-  "must_not": [],
-  "rules": [
-    "E043"
-  ],
-  "tags": [
-    "syntax"
-  ]
+  "description": "A double-colon remark in a plain block still runs the next command",
+  "lines": {},
+  "must_not": ["E043"],
+  "rules": [],
+  "tags": ["syntax"]
 }

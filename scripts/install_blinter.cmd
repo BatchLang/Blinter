@@ -3,7 +3,6 @@ REM cmd.exe stops finding labels in an LF-only script after about 12KB.
 REM Rewrite this file with CRLF and run that copy. This prefix has no SETLOCAL,
 REM so the copy can return PATH to the caller.
 if defined BLINTER_CRLF_REEXEC goto :blinter_crlf_ready
-set "BLINTER_CRLF_REEXEC=1"
 set "BLINTER_SELF=%~f0"
 set "BLINTER_CRLF_COPY=%TEMP%\blinter_crlf_%RANDOM%_%RANDOM%.cmd"
 set "BLINTER_CRLF_PS=%TEMP%\blinter_crlf_%RANDOM%_%RANDOM%.ps1"
@@ -30,16 +29,25 @@ goto :blinter_crlf_ready
 
 REM Run the CRLF copy. Its own export updates PATH, then return its exit code.
 :blinter_crlf_reexec
+set "BLINTER_CRLF_REEXEC=1"
 REM LINT:IGNORE W033
 call "%BLINTER_CRLF_COPY%" %*
 set "BLINTER_REEXEC_EXIT=%errorlevel%"
 del /F /Q "%BLINTER_CRLF_COPY%" >nul 2>&1
 if errorlevel 1 set "BLINTER_REEXEC_EXIT=%BLINTER_REEXEC_EXIT%"
+set "BLINTER_CRLF_REEXEC="
+set "BLINTER_SELF="
+set "BLINTER_CRLF_COPY="
+set "BLINTER_CRLF_PS="
 exit /b %BLINTER_REEXEC_EXIT%
 
 REM Stop when the line-ending rewrite fails.
 :blinter_crlf_failed
 echo ERROR: Could not normalize the script line endings.
+set "BLINTER_CRLF_REEXEC="
+set "BLINTER_SELF="
+set "BLINTER_CRLF_COPY="
+set "BLINTER_CRLF_PS="
 exit /b 1
 
 REM Line endings are safe for label lookup.
@@ -234,6 +242,12 @@ if exist "%BLINTER_RELEASE_FILE%" (
                 call :repair_user_path
                 set "BLINTER_END_EXIT=0"
                 if defined PATH_UPDATE_FAILED set "BLINTER_END_EXIT=1"
+                call :prepare_session_path
+                if not defined BLINTER_PATH_CMD (
+                    echo WARNING: This Command Prompt's PATH was not updated.
+                    echo.
+                    set "BLINTER_END_EXIT=1"
+                )
                 goto :export_path
             )
             if "!INSTALLED_ARCH!"=="" (
@@ -424,26 +438,7 @@ set "BLINTER_END_EXIT=0"
 if defined PATH_UPDATE_FAILED set "BLINTER_END_EXIT=1"
 
 REM The session PATH is applied later, with delayed expansion off.
-set "BLINTER_PATH_CMD=%TEMP%\blinter_path_%RANDOM%_%RANDOM%.cmd"
-set "BLINTER_WHERE_WARN=%TEMP%\blinter_where_%RANDOM%_%RANDOM%.txt"
-set "PS_SESSION_PATH=%BLINTER_TEMP%_session_path.ps1"
-call :write_session_path_script
-powershell -NoProfile -ExecutionPolicy RemoteSigned -File "!PS_SESSION_PATH!" 2>&1
-set "BLINTER_SESSION_EXIT=!errorlevel!"
-if exist "!PS_SESSION_PATH!" del /F /Q "!PS_SESSION_PATH!" >nul 2>&1
-if errorlevel 1 set "BLINTER_SESSION_EXIT=!BLINTER_SESSION_EXIT!"
-if !BLINTER_SESSION_EXIT! neq 0 (
-    if exist "!BLINTER_PATH_CMD!" del /F /Q "!BLINTER_PATH_CMD!" >nul 2>&1
-    set "BLINTER_PATH_CMD="
-    set "BLINTER_END_EXIT=1"
-)
-if defined BLINTER_PATH_CMD if exist "!BLINTER_WHERE_WARN!" (
-    echo.
-    REM LINT:IGNORE P014
-    type "!BLINTER_WHERE_WARN!"
-    echo.
-)
-if exist "!BLINTER_WHERE_WARN!" del /F /Q "!BLINTER_WHERE_WARN!" >nul 2>&1
+call :prepare_session_path
 
 REM Success! Clean up temporary files and backup
 call :cleanup
@@ -654,7 +649,13 @@ echo #Requires -Version 5.1
 echo $ErrorActionPreference = 'Stop'
 echo $bin = [string]$env:BLINTER_BIN
 echo $path = [string][Environment]::GetEnvironmentVariable('Path', 'Process'^)
-echo if ([string]::IsNullOrEmpty($path^)^) {
+echo $present = $false
+echo foreach ($segment in @($path -split ';'^)^) {
+echo     if ($segment -ieq $bin^) { $present = $true }
+echo }
+echo if ($present^) {
+echo     $new = $path
+echo } elseif ([string]::IsNullOrEmpty($path^)^) {
 echo     $new = $bin
 echo } else {
 echo     $new = $path + ';' + $bin
@@ -692,11 +693,42 @@ echo     $warning = $warning + "`r`n" + $first
 echo     $warning = $warning + "`r`n" + 'The standalone folder was appended and will not win:'
 echo     $warning = $warning + "`r`n" + $bin + "`r`n"
 echo     $warnBytes = $encoding.GetBytes($warning^)
-echo     if ($encoding.GetString($warnBytes^) -ne $warning^) { exit 2 }
+echo     if ($encoding.GetString($warnBytes^) -ne $warning^) {
+echo         $warning = 'WARNING: Another blinter is earlier on PATH and will run instead.'
+echo         $warning = $warning + "`r`n" + 'That path could not be shown in this console code page.'
+echo         $warning = $warning + "`r`n" + 'The standalone folder was appended and will not win:'
+echo         $warning = $warning + "`r`n"
+echo         $warnBytes = $encoding.GetBytes($warning^)
+echo         if ($encoding.GetString($warnBytes^) -ne $warning^) { exit 0 }
+echo     }
 echo     [System.IO.File]::WriteAllBytes([string]$env:BLINTER_WHERE_WARN, $warnBytes^)
 echo }
 echo exit 0
 ) > "!PS_SESSION_PATH!"
+exit /b 0
+
+REM Write the session PATH command. The caller applies it with delayed expansion off.
+:prepare_session_path
+set "BLINTER_PATH_CMD=%TEMP%\blinter_path_%RANDOM%_%RANDOM%.cmd"
+set "BLINTER_WHERE_WARN=%TEMP%\blinter_where_%RANDOM%_%RANDOM%.txt"
+set "PS_SESSION_PATH=%BLINTER_TEMP%_session_path.ps1"
+call :write_session_path_script
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File "!PS_SESSION_PATH!" 2>&1
+set "BLINTER_SESSION_EXIT=!errorlevel!"
+if exist "!PS_SESSION_PATH!" del /F /Q "!PS_SESSION_PATH!" >nul 2>&1
+if errorlevel 1 set "BLINTER_SESSION_EXIT=!BLINTER_SESSION_EXIT!"
+if !BLINTER_SESSION_EXIT! neq 0 (
+    if exist "!BLINTER_PATH_CMD!" del /F /Q "!BLINTER_PATH_CMD!" >nul 2>&1
+    set "BLINTER_PATH_CMD="
+    set "BLINTER_END_EXIT=1"
+)
+if defined BLINTER_PATH_CMD if exist "!BLINTER_WHERE_WARN!" (
+    echo.
+    REM LINT:IGNORE P014
+    type "!BLINTER_WHERE_WARN!"
+    echo.
+)
+if exist "!BLINTER_WHERE_WARN!" del /F /Q "!BLINTER_WHERE_WARN!" >nul 2>&1
 exit /b 0
 
 REM Add the install folder to User PATH when it is missing.
@@ -723,19 +755,35 @@ echo #Requires -Version 5.1
 echo $ErrorActionPreference = 'Stop'
 echo $target = Join-Path $env:BLINTER_BIN 'blinter.exe'
 echo $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'blinter.exe'"^)
+echo $stopped = $false
 echo foreach ($process in $processes^) {
 echo     $image = [string]$process.ExecutablePath
 echo     if (-not $image^) { continue }
 echo     if ($image -ine $target^) { continue }
 echo     try {
 echo         Stop-Process -Id $process.ProcessId -Force
+echo         $stopped = $true
 echo         Write-Output $process.ProcessId
 echo     } catch {
 echo         Write-Error $_
 echo         exit 1
 echo     }
 echo }
-echo exit 0
+echo if (-not $stopped^) { exit 0 }
+echo $deadline = (Get-Date^).AddSeconds(5^)
+echo do {
+echo     try {
+echo         $stream = [System.IO.File]::Open($target, 'Open', 'ReadWrite', 'None'^)
+echo         $stream.Dispose(^)
+echo         exit 0
+echo     } catch {
+echo         if ((Get-Date^) -ge $deadline^) {
+echo             Write-Error 'blinter.exe is still in use.'
+echo             exit 1
+echo         }
+echo         Start-Sleep -Milliseconds 100
+echo     }
+echo } while ($true^)
 ) > "!PS_STOP_BLINTER!"
 exit /b 0
 
@@ -826,8 +874,8 @@ echo.
 echo For help, visit: https://github.com/BatchLang/Blinter/issues
 echo.
 timeout /t 5 /nobreak
-endlocal
-exit /b 1
+endlocal & set "BLINTER_CRLF_REEXEC=" & set "BLINTER_SELF=" ^
+ & set "BLINTER_CRLF_COPY=" & set "BLINTER_CRLF_PS=" & exit /b 1
 
 REM Return PATH when this run appended the install folder. Otherwise restore it.
 :export_path
@@ -838,8 +886,10 @@ REM LINT:IGNORE W033
 call "%BLINTER_PATH_CMD%"
 del /F /Q "%BLINTER_PATH_CMD%" >nul 2>&1
 if errorlevel 1 set "BLINTER_END_EXIT=%BLINTER_END_EXIT%"
-endlocal & endlocal & set "PATH=%PATH%" & exit /b %BLINTER_END_EXIT%
+endlocal & endlocal & set "PATH=%PATH%" & set "BLINTER_CRLF_REEXEC=" & set "BLINTER_SELF=" ^
+ & set "BLINTER_CRLF_COPY=" & set "BLINTER_CRLF_PS=" & exit /b %BLINTER_END_EXIT%
 
 :export_plain
-endlocal & exit /b %BLINTER_END_EXIT%
+endlocal & set "BLINTER_CRLF_REEXEC=" & set "BLINTER_SELF=" ^
+ & set "BLINTER_CRLF_COPY=" & set "BLINTER_CRLF_PS=" & exit /b %BLINTER_END_EXIT%
 

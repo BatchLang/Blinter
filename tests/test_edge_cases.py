@@ -31,6 +31,7 @@ from blinter.checkers.advanced import (
     _check_line_length,
     _check_magic_numbers,
 )
+from blinter.checkers.advanced.set_a import _check_set_a_arithmetic
 from blinter.checkers.advanced.style_security_perf import (
     _check_advanced_security,
     _check_for_block_performance,
@@ -41,7 +42,6 @@ from blinter.checkers.advanced.vars_syntax import (
     _check_for_f_suboptions,
     _check_for_f_token_overflow,
     _check_percent_tilde_syntax,
-    _check_set_a_arithmetic,
     _for_f_file_set_operand,
 )
 from blinter.checkers.globals import (
@@ -71,7 +71,10 @@ from blinter.checkers.security import _check_security_issues
 from blinter.checkers.style import _check_style_issues
 from blinter.checkers.syntax import _caret_line_joins, _check_syntax_errors
 from blinter.checkers.vars import _check_undefined_variables
-from blinter.checkers.warnings import _check_warning_issues
+from blinter.checkers.warnings import (
+    _check_unquoted_numeric_if_compare,
+    _check_warning_issues,
+)
 from blinter.constants import MAX_LINE_LENGTH
 from blinter.io.encoding import (
     _detect_line_endings,
@@ -1567,6 +1570,26 @@ class TestForFSuboptionsE038:
         issues = _check_for_f_suboptions(line, 1)
         assert not issues
 
+    def test_tokens_zero_is_e038(self) -> None:
+        line = 'for /f "tokens=0" %%a in ("abc def") do echo %%a'
+        issues = _check_for_f_suboptions(line, 1)
+        assert [issue.rule.code for issue in issues] == ["E038"]
+
+    def test_tokens_leading_zero_is_not_e038(self) -> None:
+        line = 'for /f "tokens=01" %%a in ("abc def") do echo %%a'
+        issues = _check_for_f_suboptions(line, 1)
+        assert not issues
+
+    def test_single_quoted_options_are_e038(self) -> None:
+        line = "for /f 'tokens=1' %%a in (\"abc def\") do echo %%a"
+        issues = _check_for_f_suboptions(line, 1)
+        assert [issue.rule.code for issue in issues] == ["E038"]
+
+    def test_caret_escaped_tokens_are_not_e038(self) -> None:
+        line = 'for /f tokens^=1 %%a in ("abc def") do echo %%a'
+        issues = _check_for_f_suboptions(line, 1)
+        assert not issues
+
     def test_invalid_tokens_value_still_e038(self) -> None:
         line = 'for /f "tokens=abc" %%a in ("data") do echo %%a'
         issues = _check_for_f_suboptions(line, 1)
@@ -1607,6 +1630,24 @@ class TestForFTokenOverflowW063:
             ")",
         ]
         issues = _check_for_f_token_overflow(lines[0], 1, lines=lines)
+        assert [issue.rule.code for issue in issues] == ["W063"]
+
+    def test_tilde_past_tokens_is_w063(self) -> None:
+        """``%%~b`` is still variable b when tokens= assigns only ``%%a``."""
+        line = 'for /f "tokens=1" %%a in ("x y") do echo %%~b'
+        issues = _check_for_f_token_overflow(line, 1)
+        assert [issue.rule.code for issue in issues] == ["W063"]
+
+    def test_tilde_on_the_assigned_variable_is_not_w063(self) -> None:
+        """``%%~na`` uses the variable the tokens= clause assigned."""
+        line = 'for /f "tokens=1" %%a in ("x y") do echo %%~na'
+        issues = _check_for_f_token_overflow(line, 1)
+        assert not issues
+
+    def test_tab_after_do_still_scans_the_body(self) -> None:
+        """A tab between DO and the body is still the FOR body."""
+        line = 'for /f "tokens=1" %%a in ("x y") do\techo %%b'
+        issues = _check_for_f_token_overflow(line, 1)
         assert [issue.rule.code for issue in issues] == ["W063"]
 
     def test_echo_open_paren_does_not_consume_next_line(self) -> None:
@@ -1696,8 +1737,23 @@ class TestForFTokenOverflowW063:
         issues = _check_for_f_token_overflow(line, 1)
         assert [issue.rule.code for issue in issues] == ["W063"]
 
-    def test_single_quoted_operand_close_paren_is_not_in_end(self) -> None:
+    def test_single_quoted_paren_ends_the_for_set(self) -> None:
+        """A ')' inside FOR /F single quotes ends the IN set.
+
+        cmd.exe reports that the text after that parenthesis was unexpected.
+        """
         line = "for /f \"tokens=1\" %%a in ('echo ) do echo %%b') do echo %%a"
+        issues = _check_for_f_token_overflow(line, 1)
+        assert [issue.rule.code for issue in issues] == ["W063"]
+
+    def test_open_paren_inside_the_set_does_not_nest(self) -> None:
+        """cmd.exe closes the set at the first ')'. '(' does not nest."""
+        line = "for /f \"tokens=1\" %%a in ('echo (hi) do echo %%b') do echo %%a"
+        issues = _check_for_f_token_overflow(line, 1)
+        assert [issue.rule.code for issue in issues] == ["W063"]
+
+    def test_quoted_open_paren_stays_inside_the_set(self) -> None:
+        line = 'for /f "delims=" %%A in ("a(b)c") do echo %%A'
         issues = _check_for_f_token_overflow(line, 1)
         assert not [issue for issue in issues if issue.rule.code == "W063"]
 
@@ -1967,10 +2023,99 @@ class TestSetAArithmeticE022:
             "SET /A %~2=%%~M + 2",
             'set /a "gprdays=(!gpr!+1440-1)/1440"',
             "set /a x=5*-1",
+            "set /a x=1++2",
+            "set /a y=1+!0",
+            "set /a z=--1",
+            "set /a total=1,count=2",
+            'set /a "a=b=5"',
+            'set /a "x=7&3"',
+            "set /a bitAnd=3^&6",
+            "set /a bitXor=5^^2",
+            "set /a sh=8^>^>2",
+            "set /a x=1&echo hi",
+            "set /a sum=%1+1",
+            'set /a "z=5^2"',
+            "set /a safe=1& set /a bad=5^2",
         ]
         for line in valid_lines:
             issues = _check_set_a_arithmetic(line.strip(), 1)
             assert not issues, line
+
+    def test_set_a_equality_and_trailing_sign_are_e022(self) -> None:
+        """cmd.exe rejects == and a sign with nothing after it."""
+        for line in (
+            "set /a x=1==1",
+            "set /a x=1+++",
+            'set /a "x=1&&1"',
+            'set /a "x=5^&2"',
+            'set /a "x=5^^2"',
+            "if 1==1 set /a x=1==1",
+            "for %%a in (1) do set /a x=1==1",
+            "if 1==1 (set /a x=1==1)",
+            "else set /a x=1==1",
+        ):
+            issues = _check_set_a_arithmetic(line.strip(), 1)
+            assert [issue.rule.code for issue in issues] == ["E022"], line
+
+    def test_later_set_a_on_the_line_is_still_checked(self, tmp_path: Path) -> None:
+        """A second SET /A after ``&`` is its own expression."""
+        batch_file = tmp_path / "chain.cmd"
+        batch_file.write_text(
+            "@echo off\nset /a safe=1& set /a bad=5^2\nset /a a=1& set /a b=(1\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        issues = lint_batch_file(str(batch_file))
+        by_line: Dict[int, Set[str]] = {}
+        for issue in issues:
+            by_line.setdefault(issue.line_number, set()).add(issue.rule.code)
+        assert "E023" in by_line[2]
+        assert "E029" in by_line[2]
+        assert "E022" not in by_line[2]
+        assert "E029" in by_line[3]
+        assert "E022" not in by_line[3]
+
+    def test_cls_after_if_and_for_is_e045(self, tmp_path: Path) -> None:
+        """``cls /x`` is still E045 when IF or FOR runs it."""
+        batch_file = tmp_path / "cls.cmd"
+        batch_file.write_text(
+            "@echo off\nif 1==1 cls /x\nfor %%i in (1) do cls /x\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        issues = lint_batch_file(str(batch_file))
+        e045_lines = {
+            issue.line_number for issue in issues if issue.rule.code == "E045"
+        }
+        assert e045_lines == {2, 3}
+
+    def test_echo_of_set_a_is_not_e022(self) -> None:
+        """cmd.exe prints the text. SET /A does not run."""
+        for line in (
+            "echo set /a x=1==1",
+            "if 1==1 echo set /a x=1==1",
+            "for %%a in (1) do echo set /a x=1==1",
+            "if 1==1 (echo set /a x=1==1)",
+        ):
+            issues = _check_set_a_arithmetic(line.strip(), 1)
+            assert not issues, line
+
+
+class TestIfOctalCompareW046:
+    """W046 looks at the IF condition. Text after the condition is not compared."""
+
+    def test_exist_command_text_is_not_w046(self) -> None:
+        line = "if exist readme.txt echo 010 EQU 8"
+        issues = _check_unquoted_numeric_if_compare(line, 1)
+        assert not issues
+
+    def test_octal_equ_is_w046(self) -> None:
+        issues = _check_unquoted_numeric_if_compare("if 010 EQU 8 echo eight", 1)
+        assert [issue.rule.code for issue in issues] == ["W046"]
+
+    def test_string_equals_is_not_w046(self) -> None:
+        issues = _check_unquoted_numeric_if_compare("if 000 == 0 echo same", 1)
+        assert not issues
 
 
 class TestSecurityChecking:
@@ -2420,6 +2565,22 @@ class TestGlobalChecks:
         issues = lint_batch_file(str(batch_file))
         assert not [i for i in issues if i.rule.code == "E006"]
 
+    def test_set_a_bitwise_assignment_tracked(self, tmp_path: Path) -> None:
+        """Quoted ``&=`` and ``<<=`` still define the name for E006."""
+        content = (
+            "@echo off\n"
+            'set /a "mask&=7"\n'
+            "echo %mask%\n"
+            'set /a "width<<=1"\n'
+            "echo %width%\n"
+            'set /a "total=1,count&=2"\n'
+            "echo %count%\n"
+        )
+        batch_file = tmp_path / "bitwise.cmd"
+        batch_file.write_text(content, encoding="utf-8")
+        issues = lint_batch_file(str(batch_file))
+        assert not [i for i in issues if i.rule.code == "E006"]
+
     def test_debug_env_var_not_e006(self, tmp_path: Path) -> None:
         """Optional DEBUG environment variable should not trigger E006."""
         content = '@echo off\nIF /I "%Debug%"=="TRUE" ECHO debug on\n'
@@ -2548,6 +2709,14 @@ class TestGlobalChecks:
         assert grouped_if_has_no_condition("echo (if)") is False
         assert grouped_if_has_no_condition("if)") is False
         assert grouped_if_has_no_condition("if)", depth_before=1) is True
+
+    def test_for_set_paren_does_not_hide_do(self) -> None:
+        """The first ')' closes a FOR set, so DO (if) is still a bare IF."""
+        assert grouped_if_has_no_condition("for %%a in (1 (2) do (if)") is True
+        assert grouped_if_has_no_condition("for %%a in (1 (2) do if)") is False
+        assert grouped_if_has_no_condition("for %%a in (1) do (if)") is True
+        assert caret_joins_next_physical_line("for %%a in (1 (2) do rem ^") is False
+        assert caret_joins_next_physical_line("for %%a in (1) do rem ^") is False
 
     def test_label_after_exit_or_chained_goto_triggers_s010(self) -> None:
         """EXIT, or GOTO after ``&``, leaves the following label unreachable."""

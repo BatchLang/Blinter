@@ -1,0 +1,14 @@
+{
+  "config": {},
+  "description": "Quoted SET /A bitwise AND, chained assignment, and a following command are valid",
+  "lines": {},
+  "must_not": [
+    "E022",
+    "E029"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

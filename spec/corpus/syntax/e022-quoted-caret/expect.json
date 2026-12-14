@@ -1,0 +1,22 @@
+{
+  "config": {},
+  "description": "A caret inside SET /A quotes is not a cmd escape",
+  "lines": {
+    "2": [
+      "E022"
+    ],
+    "3": [
+      "E022"
+    ]
+  },
+  "must_not": [
+    "E023"
+  ],
+  "oracle": "run",
+  "rules": [
+    "E022"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

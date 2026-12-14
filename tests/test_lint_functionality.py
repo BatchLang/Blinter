@@ -572,6 +572,32 @@ EXIT /b 0
         finally:
             os.unlink(temp_file)
 
+    def test_exit_after_ampersand_is_an_exit(self) -> None:
+        """W001 accepts exit when it follows a command separator."""
+        content = """@echo off
+endlocal & exit /b 0
+"""
+        temp_file = self.create_temp_batch_file(content)
+        try:
+            issues = lint_batch_file(temp_file)
+            rule_codes = [issue.rule.code for issue in issues]
+            assert "W001" not in rule_codes
+        finally:
+            os.unlink(temp_file)
+
+    def test_quoted_ampersand_exit_is_not_an_exit(self) -> None:
+        """W001 still flags a script whose only exit is quoted text."""
+        content = """@echo off
+echo "say & exit /b 0"
+"""
+        temp_file = self.create_temp_batch_file(content)
+        try:
+            issues = lint_batch_file(temp_file)
+            rule_codes = [issue.rule.code for issue in issues]
+            assert "W001" in rule_codes
+        finally:
+            os.unlink(temp_file)
+
     def test_script_with_goto_eof_no_warning(self) -> None:
         """Test W001: Script with GOTO :EOF should not be flagged."""
         content = """@echo off
@@ -3349,19 +3375,32 @@ if /i "%x%"=="y" echo a = b
             os.unlink(good)
 
     def test_e043_doublecolon_inside_block(self) -> None:
-        """E043 flags :: comments inside parentheses."""
-        content = """@echo off
+        """E043 flags :: only when the block closes with ) ELSE."""
+        plain = """@echo off
 if 1==1 (
-  :: bad comment
+  :: remark
   echo ok
 )
 """
-        temp_file = self.create_temp_batch_file(content)
+        plain_file = self.create_temp_batch_file(plain)
         try:
-            issues = lint_batch_file(temp_file)
+            issues = lint_batch_file(plain_file)
+            assert "E043" not in {issue.rule.code for issue in issues}
+        finally:
+            os.unlink(plain_file)
+        broken = """@echo off
+if 1==0 (
+  :: remark
+) else (
+  echo no
+)
+"""
+        broken_file = self.create_temp_batch_file(broken)
+        try:
+            issues = lint_batch_file(broken_file)
             assert "E043" in {issue.rule.code for issue in issues}
         finally:
-            os.unlink(temp_file)
+            os.unlink(broken_file)
 
     def test_w044_space_before_equals(self) -> None:
         """W044 flags SET with a space before = even without a space after."""

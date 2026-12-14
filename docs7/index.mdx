@@ -12,10 +12,10 @@ description: "A linter for Windows batch files (.bat and .cmd): static analysis 
 
 ### 🔍 **Rule Categories**
 - **Built-in Rules** -- the registry currently ships **195** rules across 5 severity levels (see `blinter.rules.registry.RULE_COUNT`)
-- **Error Level (E001-E999)**: Critical syntax errors that prevent execution
+- **Error Level (E001-E999)**: Syntax and command errors. E006, an undefined variable, is a warning
 - **Warning Level (W001-W999)**: Potential runtime issues and bad practices
 - **Style Level (S001-S999)**: Code formatting and readability improvements
-- **Security Level (SEC001+)**: Security vulnerabilities and dangerous operations
+- **Security Level (SEC001+)**: Risky operations. SEC006, a hardcoded path, is a style finding
 - **Performance Level (P001-P999)**: Optimization opportunities and efficiency improvements
 
 📖 **For complete rule descriptions with examples and implementation details, see [Batch File Linter Requirements](/batch-file-linter-requirements)**

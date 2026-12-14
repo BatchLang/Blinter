@@ -102,7 +102,7 @@
                 "expenses": 0,
                 "taxes": 0,
                 "currency": "GBP",
-                "description": "Expanded to 175 rules, batch-spec SSOT integration, follow-calls cross-script analysis, JSON reporting, and FLOSS/Fund listing."
+                "description": "Expanded to 195 rules, batch-spec SSOT integration, follow-calls cross-script analysis, JSON reporting, and FLOSS/Fund listing."
             }
         ]
     }

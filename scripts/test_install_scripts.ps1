@@ -248,8 +248,8 @@ function Assert-BlinterInstalled {
     if (-not (Test-Path -LiteralPath $layout.Exe)) {
         throw "blinter.exe was not installed at $($layout.Exe)"
     }
-    # Width keeps a long package path on one line. The release marker stores
-    # only the vX.Y.Z tag; --version also names the runtime.
+    # Width keeps a long package path on one line. Line 1 of the release
+    # marker is the vX.Y.Z tag. Line 2 is x64 or arm64.
     $versionOutput = (& $layout.Exe --version 2>&1 | Out-String -Width 4096).Trim()
     Write-InstallerTestLog "Installed version: $versionOutput"
     $versionPattern = '^v(\d+\.\d+\.\d+) \((standalone exe|Python \d+\.\d+, .+)\)$'
@@ -257,9 +257,13 @@ function Assert-BlinterInstalled {
         throw "Unexpected blinter --version output: $versionOutput"
     }
     $versionTag = "v$($Matches[1])"
-    $marker = ([System.IO.File]::ReadAllText($layout.ReleaseFile)).Trim()
-    if ($marker -ne $versionTag) {
-        throw "Release marker '$marker' does not match blinter version '$versionTag' from '$versionOutput'"
+    $markerText = [System.IO.File]::ReadAllText($layout.ReleaseFile)
+    $markerLines = @($markerText -split "`r`n|`n|`r" | Where-Object { $_ -ne "" })
+    if ($markerLines.Count -lt 2 -or $markerLines[0] -ne $versionTag) {
+        throw "Release marker '$markerText' does not match blinter version '$versionTag' from '$versionOutput'"
+    }
+    if ($markerLines[1] -notin @("x64", "arm64")) {
+        throw "Release marker build '$($markerLines[1])' is not x64 or arm64"
     }
     if (-not (Test-BlinterBinOnUserPath -BinPath $layout.Bin)) {
         throw "User PATH does not contain $($layout.Bin)"

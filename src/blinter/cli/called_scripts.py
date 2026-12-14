@@ -7,7 +7,12 @@ from blinter.constants import MAX_FOLLOW_CALL_DEPTH, MAX_FOLLOW_CALL_FILES
 from blinter.engine.dependencies import _extract_called_scripts
 from blinter.engine.lines_cache import get_cached_lines
 from blinter.engine.linter import lint_batch_file
-from blinter.io.discovery import is_path_under_root, symlink_chain_blocks
+from blinter.io.discovery import (
+    container_escapes,
+    is_path_under_root,
+    refuses_open,
+    symlink_chain_blocks,
+)
 from blinter.logging_config import logger
 from blinter.models import BlinterConfig, ProcessingState
 
@@ -36,7 +41,11 @@ def _resolved_called_script(
     state: ProcessingState,
 ) -> Optional[Path]:
     """Return a called script's resolved path, or None when it is not linted."""
-    if symlink_chain_blocks(called_script, config.scan_root):
+    if (
+        refuses_open(called_script)
+        or symlink_chain_blocks(called_script, config.scan_root)
+        or container_escapes(called_script)
+    ):
         logger.debug(
             "Skipping called script that must not be opened: %s", called_script
         )
@@ -135,7 +144,11 @@ def _process_called_scripts(
     Returns:
         Tuple of (files_processed, files_with_errors)
     """
-    if symlink_chain_blocks(batch_file, config.scan_root):
+    if (
+        refuses_open(batch_file)
+        or symlink_chain_blocks(batch_file, config.scan_root)
+        or container_escapes(batch_file)
+    ):
         logger.debug("Skipping called script that must not be opened: %s", batch_file)
         return 0, 0
     try:

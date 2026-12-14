@@ -1,0 +1,19 @@
+{
+  "config": {},
+  "description": "SET /A may use a percent parameter",
+  "lines": {
+    "2": [
+      "SEC014"
+    ]
+  },
+  "must_not": [
+    "E022"
+  ],
+  "oracle": "run",
+  "rules": [
+    "SEC014"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

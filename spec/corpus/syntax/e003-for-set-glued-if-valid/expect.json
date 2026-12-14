@@ -1,0 +1,16 @@
+{
+  "config": {
+    "enabled_rules": [
+      "E003"
+    ]
+  },
+  "description": "if) after a FOR set is a command name, not an IF with no condition",
+  "lines": {},
+  "must_not": [
+    "E003"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

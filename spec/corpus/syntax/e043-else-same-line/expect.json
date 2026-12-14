@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "A double-colon remark on the IF line makes ) ELSE unexpected",
+  "lines": {
+    "2": [
+      "E043"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E043"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "SET /A after IF still rejects ==",
+  "lines": {
+    "2": [
+      "E022"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E022"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

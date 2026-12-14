@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "09 is not a number, so EQU compares it as text",
+  "lines": {},
+  "must_not": [
+    "W046"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

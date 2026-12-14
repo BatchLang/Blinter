@@ -424,3 +424,132 @@ def test_failed_download_removes_the_folder_it_created(tmp_path: Path) -> None:
     assert "Download failed. Retrying..." in output
     assert "Failed to download Blinter" in output
     assert not (local_app / "Programs" / "Blinter").exists()
+
+
+def _host_arch() -> str:
+    """Return the architecture string the installer writes into the release marker."""
+    host = os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get(
+        "PROCESSOR_ARCHITECTURE", ""
+    )
+    return "arm64" if host.upper() == "ARM64" else "x64"
+
+
+def _installer_is_elevated() -> bool:
+    """Return True when this process holds an administrator token."""
+    completed = subprocess.run(
+        ["cmd.exe", "/d", "/c", "net session >nul 2>&1"],
+        check=False,
+    )
+    return completed.returncode == 0
+
+
+def _prepare_current_install(
+    tmp_path: Path, arch: str, compiler: Path
+) -> tuple[Path, dict[str, str]]:
+    """Lay out an already-current install and the PATH stub environment."""
+    stub_dir = tmp_path / "stub"
+    local_app = tmp_path / "localapp"
+    install_bin = local_app / "Programs" / "Blinter" / "bin"
+    stub_dir.mkdir()
+    install_bin.mkdir(parents=True)
+    (local_app / "Programs" / "Blinter" / "installed_release.txt").write_text(
+        f"v9.9.9\n{arch}\n",
+        encoding="ascii",
+    )
+    powershell_source = tmp_path / "PowerStub.cs"
+    version_source = tmp_path / "VersionStub.cs"
+    powershell_source.write_text(
+        "class PowerStub {\n"
+        "    static int Main(string[] args) {\n"
+        "        string file = null;\n"
+        "        for (int i = 0; i < args.Length; i++) {\n"
+        '            if (args[i] == "-File" && i + 1 < args.Length) file = args[i + 1];\n'
+        "        }\n"
+        "        if (file == null) return 1;\n"
+        "        string text = System.IO.File.ReadAllText(file);\n"
+        '        if (text.Contains("Invoke-RestMethod")) {\n'
+        "            System.Console.WriteLine(\n"
+        '                "https://example.invalid/Blinter.zip v9.9.9 sha256:abc");\n'
+        "            return 0;\n"
+        "        }\n"
+        '        if (text.Contains("BLINTER_PATH_CMD")) {\n'
+        '            string cmd = System.Environment.GetEnvironmentVariable("BLINTER_PATH_CMD");\n'
+        '            string bin = System.Environment.GetEnvironmentVariable("BLINTER_BIN");\n'
+        '            string body = "@echo off\\r\\nset \\"PATH=%PATH%;" + bin + "\\"\\r\\n";\n'
+        "            System.IO.File.WriteAllText(cmd, body);\n"
+        "            return 0;\n"
+        "        }\n"
+        "        return 0;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    version_source.write_text(
+        "class VersionStub {\n"
+        "    static int Main() {\n"
+        '        System.Console.WriteLine("9.9.9");\n'
+        "        return 0;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    _compile_stub(compiler, powershell_source, stub_dir / "powershell.exe")
+    _compile_stub(compiler, version_source, install_bin / "blinter.exe")
+    env = os.environ.copy()
+    env["LOCALAPPDATA"] = str(local_app)
+    env["PATH"] = str(stub_dir) + os.pathsep + env.get("PATH", "")
+    env["TEMP"] = str(tmp_path)
+    env["TMP"] = str(tmp_path)
+    env.pop("BLINTER_CRLF_REEXEC", None)
+    return install_bin, env
+
+
+def _run_current_install(
+    tmp_path: Path, arch: str, env: dict[str, str]
+) -> tuple[int, str]:
+    """Call the real installer and return its exit code and combined output."""
+    script = _SCRIPTS / "install_blinter.cmd"
+    launcher = tmp_path / "launch.cmd"
+    launcher.write_bytes(
+        (
+            f'@echo off\r\ncall "{script}" {arch}\r\n'
+            "echo PATH_AFTER=!PATH!\r\n"
+            "echo FLAG_AFTER=[%BLINTER_CRLF_REEXEC%]\r\n"
+            "echo SELF_AFTER=[%BLINTER_SELF%]\r\n"
+        ).encode("ascii")
+    )
+    completed = subprocess.run(
+        ["cmd.exe", "/d", "/v:on", "/c", str(launcher)],
+        capture_output=True,
+        check=False,
+        env=env,
+        cwd=tmp_path,
+    )
+    output = completed.stdout.decode("oem", errors="replace") + completed.stderr.decode(
+        "oem", errors="replace"
+    )
+    return completed.returncode, output
+
+
+def test_current_install_updates_the_session_path(tmp_path: Path) -> None:
+    """A re-run that is already current still appends the install folder to PATH."""
+    if sys.platform != "win32":
+        pytest.skip("install_blinter.cmd runs on Windows")
+    compiler = _framework_csc()
+    if compiler is None:
+        pytest.skip("the .NET Framework C# compiler is not installed")
+    if _installer_is_elevated():
+        pytest.skip("the installer refuses an administrator token")
+    arch = _host_arch()
+    install_bin, env = _prepare_current_install(tmp_path, arch, compiler)
+    returncode, output = _run_current_install(tmp_path, arch, env)
+    assert returncode == 0, output
+    assert "already installed and up to date" in output
+    assert "Failed to download" not in output
+    path_lines = [
+        line for line in output.splitlines() if line.startswith("PATH_AFTER=")
+    ]
+    assert path_lines, output
+    assert str(install_bin).casefold() in path_lines[-1].casefold()
+    assert "FLAG_AFTER=[]" in output, output
+    assert "SELF_AFTER=[]" in output, output

@@ -1,0 +1,16 @@
+{
+  "config": {},
+  "description": "An unescaped & before the set's ) is still E047",
+  "lines": {
+    "2": [
+      "E047"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "E047"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

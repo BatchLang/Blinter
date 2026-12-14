@@ -1,16 +1,12 @@
 {
   "config": {},
-  "description": "set name=12>nul stores 12, which CLS does not accept (E045)",
-  "lines": {
-    "3": [
-      "E045"
-    ]
-  },
-  "must_not": [],
-  "oracle": "run",
-  "rules": [
+  "description": "CLS ignores a stored number and an extra word",
+  "lines": {},
+  "must_not": [
     "E045"
   ],
+  "oracle": "run",
+  "rules": [],
   "tags": [
     "syntax"
   ]

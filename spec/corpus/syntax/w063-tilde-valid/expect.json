@@ -1,0 +1,19 @@
+{
+  "config": {},
+  "description": "%%~na uses the variable tokens= assigned",
+  "lines": {
+    "2": [
+      "W035"
+    ]
+  },
+  "must_not": [
+    "W063"
+  ],
+  "oracle": "run",
+  "rules": [
+    "W035"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

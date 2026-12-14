@@ -11,7 +11,11 @@ from typing import (
     Set,
 )
 
-from blinter.checkers.advanced.vars_syntax import _unquoted_set_a_has_special
+from blinter.checkers.advanced.set_a import (
+    _cut_set_a_separator,
+    _set_a_tails,
+    _unquoted_set_a_has_special,
+)
 from blinter.checkers.cmd_extended import check_extended_syntax_line
 from blinter.checkers.globals.label_flow import (
     _continuation_body,
@@ -1635,17 +1639,37 @@ def _set_a_before_block_close(expression: str) -> str:
     return expression
 
 
+def _set_a_line_is_in_block(lines: List[str] | None, line_num: int) -> bool:
+    """Return True when this SET /A sits in a parenthesized block, not a FOR set."""
+    if lines is None:
+        return False
+    return _paren_depth_before_line(lines, line_num) > 0 and not _line_is_in_for_set(
+        lines, line_num
+    )
+
+
+def _first_unbalanced_set_a_parens(tails: List[str], *, in_block: bool) -> int:
+    """Return the parenthesis delta of the first unbalanced SET /A tail."""
+    for raw in tails:
+        expression = _cut_set_a_separator(raw).strip()
+        if in_block:
+            expression = _set_a_before_block_close(expression)
+        paren_count = expression.count("(") - expression.count(")")
+        if paren_count != 0:
+            return paren_count
+    return 0
+
+
 def _check_set_a_expression(
     stripped: str, line_num: int, lines: List[str] | None = None
 ) -> List[LintIssue]:
     """Check for complex SET /A expression errors (E029)."""
+    tails = _set_a_tails(stripped)
+    if not tails:
+        return []
+    in_block = _set_a_line_is_in_block(lines, line_num)
     issues: List[LintIssue] = []
-    seta_match = re.match(r"set\s+/a\s+(.+)", stripped, re.IGNORECASE)
-    if not seta_match:
-        return issues
-
-    expression: str = seta_match.group(1)
-    if _unquoted_set_a_has_special(expression):
+    if any(_unquoted_set_a_has_special(tail) for tail in tails):
         issues.append(
             LintIssue(
                 line_number=line_num,
@@ -1653,20 +1677,7 @@ def _check_set_a_expression(
                 context="SET /A expression with special characters should be quoted",
             )
         )
-
-    # Parentheses are counted only up to a bare command separator.
-    expr_match = re.match(r"^([^&|]*?)(?:\s*(?:[^\\^]|^)[&|]|$)", expression)
-    if expr_match:
-        expression = expr_match.group(1).strip()
-    if (
-        lines is not None
-        and _paren_depth_before_line(lines, line_num) > 0
-        and not _line_is_in_for_set(lines, line_num)
-    ):
-        expression = _set_a_before_block_close(expression)
-
-    # Check for unbalanced parentheses in arithmetic expressions
-    paren_count: int = expression.count("(") - expression.count(")")
+    paren_count = _first_unbalanced_set_a_parens(tails, in_block=in_block)
     if paren_count != 0:
         issues.append(
             LintIssue(
@@ -1675,7 +1686,6 @@ def _check_set_a_expression(
                 context=f"Unbalanced parentheses in SET /A expression: {paren_count} unclosed",
             )
         )
-
     return issues
 
 

@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "A double-quoted FOR set may contain a parenthesis",
+  "lines": {},
+  "must_not": [
+    "W063"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

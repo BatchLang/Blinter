@@ -1,0 +1,20 @@
+{
+  "config": {
+    "enabled_rules": [
+      "E003"
+    ]
+  },
+  "description": "A ( inside a FOR set does not nest, so DO (if) is still E003",
+  "lines": {
+    "2": [
+      "E003"
+    ]
+  },
+  "must_not": [],
+  "rules": [
+    "E003"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

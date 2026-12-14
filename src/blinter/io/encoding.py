@@ -18,19 +18,25 @@ from blinter.constants import (
     MAX_FILE_SIZE_BYTES,
     MAX_LINE_LENGTH,
 )
-from blinter.io.discovery import refuses_open, symlink_chain_blocks
+from blinter.io.discovery import container_escapes, refuses_open, symlink_chain_blocks
 from blinter.logging_config import logger
 
 LineEndingInfo = Tuple[str, bool, int, int, int]
 
 
-def _validate_file_for_read(file_path: str) -> Path:
+def _validate_file_for_read(file_path: str, scan_root: str | None = None) -> Path:
     """Validate path string, existence, file type, and size before reading."""
     if not file_path or not isinstance(file_path, str):
         raise ValueError("file_path must be a non-empty string")
 
     file_obj = Path(file_path)
-    if refuses_open(file_obj) or symlink_chain_blocks(file_obj):
+    root_escapes = scan_root is not None and container_escapes(scan_root)
+    if (
+        refuses_open(file_obj)
+        or root_escapes
+        or symlink_chain_blocks(file_obj, scan_root)
+        or container_escapes(file_obj)
+    ):
         raise ValueError(f"Path was not opened: {file_path}")
     if not file_obj.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
@@ -430,13 +436,14 @@ def read_file_with_encoding(file_path: str) -> Tuple[List[str], str]:
 
 def _validate_and_read_file(
     file_path: str,
+    scan_root: str | None = None,
 ) -> Tuple[List[str], str, LineEndingInfo, List[int]]:
     """Validate file and read its contents in a single binary pass.
 
     Returns:
         Tuple of (lines, encoding_used, line_ending_info, overlong_line_numbers)
     """
-    file_obj = _validate_file_for_read(file_path)
+    file_obj = _validate_file_for_read(file_path, scan_root)
 
     raw_data = file_obj.read_bytes()
     line_ending_info = _line_ending_stats_from_bytes(raw_data)

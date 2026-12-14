@@ -1,16 +1,12 @@
 {
   "config": {},
-  "description": "Delayed !name! expands after redirection is parsed, so VER sees an argument (E045)",
-  "lines": {
-    "4": [
-      "E045"
-    ]
-  },
-  "must_not": [],
-  "oracle": "run",
-  "rules": [
+  "description": "VER ignores a delayed expansion",
+  "lines": {},
+  "must_not": [
     "E045"
   ],
+  "oracle": "run",
+  "rules": [],
   "tags": [
     "syntax"
   ]

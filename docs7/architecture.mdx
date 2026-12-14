@@ -115,8 +115,8 @@ Per-lint invocation-prefix data (subroutine reachability for rules such as SEC01
 
 When `follow_calls` is enabled, Blinter resolves `CALL` targets to read variables and lint called scripts recursively.
 Variable context is position-aware (available only after each `CALL` line) and includes variables from transitively called scripts within `MAX_FOLLOW_CALL_DEPTH` and `MAX_FOLLOW_CALL_FILES`.
-The CLI sets `BlinterConfig.scan_root` to the target directory (or the parent of a single file) so paths outside the scan root are not read or processed.
-`lint_batch_file()` defaults `scan_root` to the batch file's parent directory when unset, matching CLI containment for library callers.
+The CLI sets `BlinterConfig.scan_root` to the target directory, or to the parent of a single file, so paths outside that root are not read. A symlinked file uses the parent of the resolved target.
+`lint_batch_file()` with no `scan_root` uses the parent of the path you passed and does not follow a symlink to another file. A directory junction whose target leaves its parent is refused.
 A called script that cannot be read is recorded as skipped and the run exits 1. A CALL target that does not exist is ignored. Findings inside a called script that was read still do not change the exit code. An unreadable primary file exits 1 as well.
 
 ## Configuration
@@ -131,6 +131,8 @@ A called script that cannot be read is recorded as skipped and the run exits 1. 
 | 1 | A finding at or above `fail_on`, a CLI or path error, no processable files, a skipped primary file, a followed script that could not be read, or a stale baseline entry |
 | 2 | Unexpected internal error |
 
+`--update-baseline` exits 0 after a successful rewrite even when findings are at or above `fail_on`. It exits 1 when a file could not be processed or the baseline could not be written.
+
 The failure threshold is a severity ranking (`SEVERITY_RANK` in `models.py`: Style, Performance, Warning, Security, Error).
 `fail_on = error` therefore ignores Security findings, whereas `min_severity = error` keeps both Error and Security findings in the report.
 Only primary targets count toward the exit code; findings from scripts reached through `--follow-calls` appear in the output but do not change it.
@@ -143,7 +145,7 @@ In text mode, a run where every file fails to read exits 1 without a JSON or SAR
 | ANTLR grammar, expansion rules, command catalog, cmd-help | [`vendor/batch-spec`](https://github.com/BatchLang/Blinter/blob/main/vendor/batch-spec) ([`BatchLang/batch-spec`](https://github.com/BatchLang/batch-spec), pinned in [`spec/batch-spec.lock`](https://github.com/BatchLang/Blinter/blob/main/spec/batch-spec.lock)) |
 | [`spec/data/rules.yaml`](https://github.com/BatchLang/Blinter/blob/main/spec/data/rules.yaml) | Rule catalog (`checker: regex`; see `RULE_COUNT`) |
 | [`spec/data/commands-linter.yaml`](https://github.com/BatchLang/Blinter/blob/main/spec/data/commands-linter.yaml) | Security/style command policy (merged with batch-spec `commands.yaml` for `patterns.py`; pins W009 `older_windows_commands`) |
-| [`spec/corpus/`](https://github.com/BatchLang/Blinter/blob/main/spec/corpus/) | 744 committed fixtures + `expect.json` oracles |
+| [`spec/corpus/`](https://github.com/BatchLang/Blinter/blob/main/spec/corpus/) | 782 committed fixtures + `expect.json` oracles |
 | [`spec/audit/`](https://github.com/BatchLang/Blinter/blob/main/spec/audit/) | Reference matrix and audit baselines |
 
 Clone with `git clone --recurse-submodules` or run `git submodule update --init --recursive` after checkout.
@@ -240,7 +242,7 @@ winget places the exe under `%LOCALAPPDATA%\Microsoft\WinGet\Packages` and links
 
 The first version is submitted by hand with `wingetcreate new <x64-zip-url> <arm64-zip-url>`, because `wingetcreate update` needs an existing package.
 A volunteer moderator must approve that pull request, and new packages are reviewed oldest first, so it can wait weeks or months.
-Releases made in the meantime are not submitted: while the package is missing and its first pull request is open, the job logs a warning and skips.
+Releases made in the meantime are not submitted. The `publish-winget` job does not start until `WINGET_PUBLISH_ENABLED` is true, so it logs nothing during that wait. Running `python scripts/publish_winget.py` by hand while the first pull request is open logs a warning and returns without submitting.
 After that pull request merges, set the repository variable `WINGET_PUBLISH_ENABLED` to `true` and document `winget install BatchLang.Blinter` in the README install and uninstall sections.
 Run `VERSION=<version> python scripts/publish_winget.py` once by hand to add any release the first pull request did not cover.
 

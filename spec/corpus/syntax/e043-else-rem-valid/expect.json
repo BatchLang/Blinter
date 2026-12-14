@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "REM before ) ELSE still selects the ELSE branch",
+  "lines": {},
+  "must_not": [
+    "E043"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

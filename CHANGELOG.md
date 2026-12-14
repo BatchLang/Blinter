@@ -4,8 +4,32 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ## [Unreleased]
 
+## [1.1.79] - 2026-12-14
+
 ### Fixed
 
+- `for %%a in (1 (2) do (if)` is E003. `for %%a in (1 (2) do if)` is not: `if)` is a command name, not an IF with no condition
+- A `&`, `<`, `>`, or `|` after the `)` that already closed a FOR /F set is not E047. The same character before that `)` still is
+- A shell startup file that cannot be updated leaves the installed `blinter` binary in place and does not report the installation as failed. The benchmark upload and report steps skip when the workflow is cancelled
+- A file under a scan root that sits below an escaping junction is refused before that file is stat'd. Called-script variable collection refuses a file outside the scan root before that file is stat'd
+- `set /a sum=%1+1` is not E022. A caret inside `set /a "x=5^&2"` is E022, and `set /a "z=5^2"` stays XOR. A second `set /a` on the same line is still checked. `%%~b` and a tab after `DO` are W063. `cls /x` after `IF` or `FOR` is E045. `set /a "mask&=7"` and `set /a "width<<=1"` define the variable
+- The 2026 funding history says 195 rules. The winget section says the publish job stays off until `WINGET_PUBLISH_ENABLED` is set, and that a hand run of `publish_winget.py` logs the warning while the first pull request is open
+- `set /a x=1&echo 010` is not W045. `@set /a bad=08` is W045
+- `endlocal & exit /b 0` counts as an exit, so a script that ends that way is not W001. An exit inside quotes still is
+- A file nested under a junction is refused before that file is stat'd when the junction's target leaves its parent. `NUL.bat` is refused before it is stat'd. A junction that stays inside its parent, and `junction\..\inside.bat`, can still be linted
+- The exit-code pages say `--update-baseline` exits 0 after a successful rewrite. The rule summaries note that E006 is a warning and SEC006 is a style finding. The path example uses `%ProgramData%` instead of `C:\`
+- The installer no longer leaves `BLINTER_CRLF_REEXEC` or its temporary script path in the Command Prompt that called it
+- `if 1==1 echo set /a x=1==1` is not E022, and `if exist readme.txt echo 010 EQU 8` is not W046. A `(` inside a FOR set does not nest, so `in ('echo (hi) do echo %%b')` is W063. IF `010 EQU 8` is true and `000==0` is false, and W046 says so
+- A directory scan raises when a batch file cannot be classified, and skips a file that disappears during the scan. The session PATH is left unchanged when the install folder is already on it. The installer test reads the release tag and the build from separate marker lines
+- The scan-root docs distinguish a CLI symlink, which uses the resolved file's directory, from `lint_batch_file()` with no root, which keeps the parent of the path you passed. A directory scan skips symlinks, does not walk junctions, and does not open `NUL.bat`
+- `for /f "tokens=0"` and `for /f "tokens=00"` are E038. `tokens=01` is token 1. `for /f 'tokens=1'` is E038 because the options string must use double quotes. `for /f tokens^=1` and a bare `usebackq` still run
+- An upgrade waits until `blinter.exe` can be replaced after it is stopped. A re-run that is already current updates the Command Prompt PATH. A shell startup file is restored when its rewrite fails, and that failure exits 1
+- A junction whose target leaves its parent is refused before `resolve`. A junction that stays inside that parent, and `junction\..\inside.bat`, can still be linted
+- A `::` remark inside a plain block still runs the next command. `::` before `) else` is E043. `cls extra` and `ver extra` are ignored. `cls /x` and `ver /c` are still E045
+- `lint_batch_file` with a scan root does not read `junction\secret.bat` when that junction points outside the root. `junction\..\inside.bat` still names the file inside the root. `NUL.bat` and `COM1.cmd` are refused before they are opened
+- `for /f "delims=" %a in ("hello")`, `for /l %a`, `for /d %a`, and `for /r %a` are E020 in a batch file. The same loops with `%%a` are valid
+- `set /a total=1,count=2`, `set /a "x=7&3"`, and `set /a bitAnd=3^&6` are valid. `set /a "x=(1&2)"` is not E029. `if 1==1 set /a x=1==1` is E022. `set /a x=1&echo hi` is a second command
+- `set /a x=1++2` and `set /a y=1+!0` are valid. `set /a x=1==1` is E022. `if 010 EQU 8` is numeric and is W046. `if 09 EQU 9` and `if 000 == 0` are text. A `)` inside a `for /f` single-quoted command ends the set
 - Reading a batch file refuses a UNC path, a device path, or a symlink to one before the file is opened
 - The current session PATH file is written in the console's code page, so a folder such as `C:\Users\José\Blinter\bin` survives `call`. Uninstall keeps a lone empty User PATH segment instead of deleting the variable. A download is tried three times, and a failed first install removes the `blinter.exe` it copied and the empty folder it created
 - A file outside the scan root is rejected before it is opened. A directory junction is too: cmd.exe runs `call junction\secret.bat` when that junction points at another folder. `junction\..\inside.bat` still names the file inside the root. A directory that cannot be listed is an error instead of an empty scan
@@ -67,7 +91,7 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 - A caret inside an open quote is not E032. A same-line `echo text (parens)` is E047. A quoted IF left side with an unquoted `%VAR%` on the right is W021. Digits inside `%name:~08,1%` are not W045. `echo done & del *.*` is SEC003
 - A quoted `2> &1` or `2>&1` is text. `eol=#` is one character. A backtick after `DO` is not a `FOR /F` command. A single `=` is still reported when a later command is `IF EXIST`. `if %mood% equ "happy"` is still unquoted on the left. A `*` in the command after the comparison is not an IF wildcard
 - A `REM` directive inside double quotes is not a suppression, and neither is `REM` on a line whose first character was escaped by the previous caret. A second `& REM` directive on the same line is applied as well
-- The Docs7 pages now match the 195-rule registry, the 744-fixture corpus, the 1.1.78 MegaLinter pin, and the Windows CI step that runs the installer test on its own
+- The Docs7 pages now match the 195-rule registry, the 782-fixture corpus, the 1.1.79 MegaLinter pin, and the Windows CI step that runs the installer test on its own
 
 ### Changed
 
@@ -997,6 +1021,7 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 Older 1.0.x releases are available on the [GitHub Releases](https://github.com/BatchLang/Blinter/releases) page.
 
+[1.1.79]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.79
 [1.1.78]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.78
 [1.1.77]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.77
 [1.1.76]: https://github.com/BatchLang/Blinter/releases/tag/v1.1.76

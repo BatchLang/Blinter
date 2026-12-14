@@ -221,11 +221,25 @@ def _run_pyproject_fmt(*, fix: bool, cwd: Path) -> None:
     project_name = _parse_project_name(original)
 
     if fix:
-        subprocess.run(
+        # Exit 1 with an empty stderr means the formatter rewrote the file.
+        # A rejection prints the reason on stderr and leaves the file unchanged.
+        result = subprocess.run(
             _python_m("pyproject_fmt", _PYPROJECT),
             cwd=cwd,
             check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
+        if result.returncode not in (0, 1) or result.stderr.strip():
+            if result.stdout:
+                print(result.stdout, file=sys.stderr)
+            if result.stderr:
+                print(result.stderr, file=sys.stderr)
+            raise SystemExit(
+                f"Step failed: pyproject-fmt (exit code {result.returncode})"
+            )
         if not pyproject_path.is_file():
             raise SystemExit("Step failed: pyproject-fmt (pyproject.toml missing)")
         formatted = pyproject_path.read_text(encoding="utf-8")

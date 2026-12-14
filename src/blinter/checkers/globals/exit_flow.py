@@ -174,11 +174,37 @@ def _parse_goto_target(stripped: str) -> Optional[str]:
     return _normalize_goto_target(operand)
 
 
+def _line_has_exit_command(stripped: str) -> bool:
+    """Return True when the line runs ``exit`` outside quotes."""
+    if _LEADING_EXIT_RE.match(stripped):
+        return True
+    in_quotes = False
+    index = 0
+    length = len(stripped)
+    while index < length:
+        char = stripped[index]
+        if not in_quotes and char == "^" and index + 1 < length:
+            index += 2
+            continue
+        if char == '"':
+            in_quotes = not in_quotes
+            index += 1
+            continue
+        if (
+            not in_quotes
+            and char == "&"
+            and _LEADING_EXIT_RE.match(stripped[index + 1 :].lstrip())
+        ):
+            return True
+        index += 1
+    return False
+
+
 def _unreachable_boundary(stripped: str) -> Optional[str]:
     """Return EXIT or GOTO when the line ends the current path."""
     if goto_operand(stripped) is not None:
         return "GOTO"
-    if _LEADING_EXIT_RE.match(stripped):
+    if _line_has_exit_command(stripped):
         return "EXIT"
     return None
 
@@ -282,7 +308,7 @@ def _scan_line_for_reachability(
 
     _update_reachability_for_line(state, stripped, previous_depth)
 
-    if re.match(r"exit\b", stripped):
+    if _line_has_exit_command(stripped):
         state.if_branch_exited, state.else_branch_exited, stop_result = (
             _apply_exit_to_branch_state(
                 state.paren_depth,

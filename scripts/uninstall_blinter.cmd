@@ -134,11 +134,6 @@ if exist "!PS_STOP_ERR!" del /F /Q "!PS_STOP_ERR!" >nul 2>&1
 if !PROCESSES_KILLED! equ 0 (
     echo No running Blinter processes found.
     echo.
-) else (
-    echo.
-    echo Waiting for processes to fully terminate...
-    timeout /t 2 /nobreak >nul 2>&1
-    echo.
 )
 
 REM Remove Blinter executables and release marker
@@ -248,19 +243,35 @@ echo #Requires -Version 5.1
 echo $ErrorActionPreference = 'Stop'
 echo $target = Join-Path $env:BLINTER_BIN 'blinter.exe'
 echo $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'blinter.exe'"^)
+echo $stopped = $false
 echo foreach ($process in $processes^) {
 echo     $image = [string]$process.ExecutablePath
 echo     if (-not $image^) { continue }
 echo     if ($image -ine $target^) { continue }
 echo     try {
 echo         Stop-Process -Id $process.ProcessId -Force
+echo         $stopped = $true
 echo         Write-Output $process.ProcessId
 echo     } catch {
 echo         Write-Error $_
 echo         exit 1
 echo     }
 echo }
-echo exit 0
+echo if (-not $stopped^) { exit 0 }
+echo $deadline = (Get-Date^).AddSeconds(5^)
+echo do {
+echo     try {
+echo         $stream = [System.IO.File]::Open($target, 'Open', 'ReadWrite', 'None'^)
+echo         $stream.Dispose(^)
+echo         exit 0
+echo     } catch {
+echo         if ((Get-Date^) -ge $deadline^) {
+echo             Write-Error 'blinter.exe is still in use.'
+echo             exit 1
+echo         }
+echo         Start-Sleep -Milliseconds 100
+echo     }
+echo } while ($true^)
 ) > "!PS_STOP_BLINTER!"
 exit /b 0
 

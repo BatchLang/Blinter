@@ -1,0 +1,20 @@
+{
+  "config": {},
+  "description": "cls /x is E045 after IF and after FOR",
+  "lines": {
+    "2": [
+      "E045"
+    ],
+    "3": [
+      "E045"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "E045"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}

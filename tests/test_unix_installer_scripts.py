@@ -442,6 +442,60 @@ def test_install_twice_is_a_no_op_that_downloads_nothing(sandbox: Sandbox) -> No
     assert all(not url.endswith(".tar.gz") for url in sandbox.requests())
 
 
+def _lock_bashrc(sandbox: Sandbox) -> Path:
+    """Create an unwritable ``~/.bashrc`` so the profile update fails."""
+    bashrc = sandbox.home / ".bashrc"
+    bashrc.write_text("# existing\n", encoding="utf-8")
+    bashrc.chmod(0o444)
+    return bashrc
+
+
+def test_unwritable_startup_file_keeps_the_new_binary(sandbox: Sandbox) -> None:
+    """A profile error after a fresh install must not delete the binary."""
+    bashrc = _lock_bashrc(sandbox)
+    result = sandbox.install("x64")
+    assert result.returncode != 0, result.output
+    assert "is installed, but a shell startup file was not updated" in result.output
+    assert "Removing the incomplete installation" not in result.output
+    assert "Installation failed" not in result.output
+    assert sandbox.exe.is_file()
+    assert sandbox.marker.read_text(encoding="utf-8") == f"{TAG}\nx64\n"
+    assert _block_count(sandbox.home / ".profile") == 1
+    assert START_MARKER not in bashrc.read_text(encoding="utf-8")
+
+
+def test_unwritable_startup_file_does_not_restore_the_previous_binary(
+    sandbox: Sandbox,
+) -> None:
+    """A profile error during an upgrade must not copy the old binary back."""
+    assert sandbox.install("x64").returncode == 0
+    _lock_bashrc(sandbox)
+    sandbox.publish(NEWER_TAG, "Linux", "x64")
+    sandbox.tag = NEWER_TAG
+    result = sandbox.install("x64")
+    assert result.returncode != 0, result.output
+    assert "Previous installation restored" not in result.output
+    assert "Installation failed" not in result.output
+    version = subprocess.run(
+        [str(sandbox.exe), "--version"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert version.stdout.strip() == f"{NEWER_TAG} (standalone exe)"
+
+
+def test_up_to_date_profile_failure_leaves_the_binary(sandbox: Sandbox) -> None:
+    """An up-to-date re-run that cannot update a startup file keeps the binary."""
+    assert sandbox.install("x64").returncode == 0
+    _lock_bashrc(sandbox)
+    result = sandbox.install("x64")
+    assert result.returncode != 0, result.output
+    assert "already installed and up to date" in result.output
+    assert "Installation failed" not in result.output
+    assert sandbox.exe.is_file()
+
+
 def test_marker_without_a_build_is_reinstalled(sandbox: Sandbox) -> None:
     """A one-line marker from an older installer is not treated as current."""
     assert sandbox.install("x64").returncode == 0

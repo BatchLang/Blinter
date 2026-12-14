@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "010 EQU 8 after the IF condition is echo text, not a comparison",
+  "lines": {
+    "2": [
+      "S019"
+    ]
+  },
+  "must_not": [
+    "W046"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

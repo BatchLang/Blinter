@@ -22,10 +22,10 @@
 
 ### 🔍 **Rule Categories**
 - **Built-in Rules** -- the registry currently ships **195** rules across 5 severity levels (see `blinter.rules.registry.RULE_COUNT`)
-- **Error Level (E001-E999)**: Critical syntax errors that prevent execution
+- **Error Level (E001-E999)**: Syntax and command errors. E006, an undefined variable, is a warning
 - **Warning Level (W001-W999)**: Potential runtime issues and bad practices
 - **Style Level (S001-S999)**: Code formatting and readability improvements
-- **Security Level (SEC001+)**: Security vulnerabilities and dangerous operations
+- **Security Level (SEC001+)**: Risky operations. SEC006, a hardcoded path, is a style finding
 - **Performance Level (P001-P999)**: Optimization opportunities and efficiency improvements
 
 📖 **For complete rule descriptions with examples and implementation details, see [Batch-File-Linter-Requirements.md](https://github.com/BatchLang/Blinter/blob/main/docs/Batch-File-Linter-Requirements.md)**
@@ -173,7 +173,7 @@ blinter script.bat
 # or
 python -m blinter script.bat
 
-# Analyze all batch files in a directory (recursive)
+# Analyze a directory of batch files (recursive)
 python -m blinter /path/to/batch/files
 
 # Analyze batch files in directory only (non-recursive)
@@ -211,7 +211,7 @@ python -m blinter --version
 # Analyze a single batch file
 blinter script.bat
 
-# Analyze all batch files in a directory (recursive)
+# Analyze a directory of batch files (recursive)
 blinter /path/to/batch/files
 
 # Analyze batch files in directory only (non-recursive)
@@ -410,8 +410,8 @@ blinter scripts --baseline blinter-baseline.json --update-baseline
 ```
 
 Paths use POSIX separators and are relative to the directory that contains the baseline file, so the same file works on Windows and on POSIX.
-`--update-baseline` rewrites the file from the current findings and keeps entries for files that were not scanned.
-A new finding exits 1 only when its severity is at or above `--fail-on` (or `fail_on`).
+`--update-baseline` rewrites the file from the current findings and keeps entries for files that were not scanned. That rewrite exits 0 when every file was processed, even if findings are at or above the threshold, and exits 1 when a file could not be processed or the baseline could not be written.
+A check with `--baseline` and without `--update-baseline` exits 1 for a new finding at or above `--fail-on` (or `fail_on`).
 A stale entry, one that no longer matches any finding in a file that was scanned, always exits 1.
 
 The JSON report adds `summary.baselined_issues` and `stale_baseline_entries`. Text output lists stale entries. SARIF lists the new findings; a stale entry still exits 1.
@@ -480,7 +480,7 @@ with ThreadPoolExecutor(max_workers=4) as executor:
 
 Blinter can analyze entire directories of batch files with powerful options:
 
-- **Recursive Analysis**: Automatically finds and processes all `.bat` and `.cmd` files in directories and subdirectories
+- **Recursive Analysis**: Finds `.bat` and `.cmd` files in a directory and, when recursive, in subdirectories. A symlink to a batch file is skipped, a directory junction is not walked, and a reserved name such as `NUL.bat` is not opened
 - **Non-Recursive Mode**: Use `--no-recursive` to analyze only files in the specified directory
 - **Batch Processing**: Handles multiple files efficiently with consolidated reporting
 - **Error Resilience**: Continues processing other files even if some files have encoding or permission issues
@@ -490,12 +490,12 @@ Blinter can analyze entire directories of batch files with powerful options:
 
 ```cmd
 # Pip installation:
-blinter ./my-batch-scripts                 # Analyze all files recursively
+blinter ./my-batch-scripts                 # Analyze the directory recursively
 blinter . --no-recursive                   # Current directory only
 blinter ./scripts --summary               # With summary statistics
 
 # Standalone executable (installer or manual zip):
-blinter ./my-batch-scripts            # Analyze all files recursively
+blinter ./my-batch-scripts            # Analyze the directory recursively
 blinter . --no-recursive              # Current directory only
 blinter ./scripts --summary           # With summary statistics
 
@@ -540,6 +540,8 @@ The `blinter` CLI exit codes:
 | **0** | Success: no findings at or above the failure threshold, every discovered primary file was processed, and no followed script failed to read |
 | **1** | Lint failure: any finding at or above the failure threshold, stale baseline entries, CLI/path errors, no processable files, any skipped primary target, a followed script that could not be read, or all discovered files failed to read |
 | **2** | Unexpected internal error |
+
+`--update-baseline` exits 0 after a successful rewrite even when findings are at or above the threshold. It exits 1 when a file could not be processed or the baseline could not be written.
 
 The default threshold is Security, so Error and Security findings are fatal and Warning, Performance, and Style findings are not. `--fail-on` or `fail_on` in `blinter.ini` changes that threshold. `none` never fails because of findings.
 

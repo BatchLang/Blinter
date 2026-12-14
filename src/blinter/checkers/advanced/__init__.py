@@ -15,6 +15,7 @@ from blinter.checkers.advanced.escaping import (
     _check_multilevel_escaping,
     _should_flag_caret_escape,
 )
+from blinter.checkers.advanced.set_a import _check_set_a_quoting
 from blinter.checkers.advanced.style_security_perf import (
     _check_advanced_performance,
     _check_advanced_security,
@@ -39,7 +40,6 @@ from blinter.checkers.advanced.vars_syntax import (
     _check_advanced_vars,
     _check_for_loop_var_syntax,
     _check_percent_tilde_syntax,
-    _check_set_a_quoting,
     _check_string_operation_syntax,
 )
 

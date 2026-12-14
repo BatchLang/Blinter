@@ -30,7 +30,13 @@ from blinter.cli.called_scripts import (
 )
 from blinter.config.loader import load_config
 from blinter.engine.linter import lint_batch_file
-from blinter.io.discovery import find_batch_files, refuses_open, symlink_chain_blocks
+from blinter.io.discovery import (
+    container_escapes,
+    find_batch_files,
+    lexical_link_root,
+    refuses_open,
+    symlink_chain_blocks,
+)
 from blinter.logging_config import logger
 from blinter.models import (
     BlinterConfig,
@@ -290,11 +296,18 @@ def _display_results(
 def _target_scan_root(target_path: str) -> Path:
     """Return the directory that contains the resolved CLI target."""
     target = Path(target_path)
-    if refuses_open(target_path) or symlink_chain_blocks(target):
+    if (
+        refuses_open(target_path)
+        or container_escapes(target)
+        or symlink_chain_blocks(target)
+    ):
         _cli_error(
             f"Error: '{target_path}' was not opened. "
             "UNC and device paths are not scanned."
         )
+    linked = lexical_link_root(target)
+    if linked is not None:
+        return linked
     resolved = target.resolve()
     if resolved.is_dir():
         return resolved
@@ -304,6 +317,11 @@ def _target_scan_root(target_path: str) -> Path:
 def _report_no_batch_files(target_path: str, discovery_root: Path) -> None:
     """Exit when discovery returns nothing, naming a rejected single file."""
     target = Path(target_path)
+    if refuses_open(target) or container_escapes(target):
+        _cli_error(
+            f"Error: '{target_path}' was not opened. "
+            "UNC and device paths are not scanned."
+        )
     if target.is_file() and target.suffix.lower() in {".bat", ".cmd"}:
         try:
             resolved = target.resolve()

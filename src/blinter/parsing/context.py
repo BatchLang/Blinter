@@ -549,10 +549,11 @@ def _read_scan_token_ws(text: str, index: int) -> tuple[str, int]:
 def _after_for_do(text: str, index: int) -> int | None:
     """Return the index after FOR's DO, outside the IN parentheses.
 
-    A quoted ``) do`` inside the set is a value. The DO keyword is the one
-    after the closing quote.
+    The first unquoted ``)`` closes the set. ``(`` does not nest, so
+    ``for %%a in (1 (2) do (if)`` reaches that ``(if)``. A quoted ``)``
+    inside the set is a value. The DO keyword is the one after the set.
     """
-    depth = 0
+    in_set = False
     quote = False
     cursor = index
     length = len(text)
@@ -571,14 +572,14 @@ def _after_for_do(text: str, index: int) -> int | None:
             cursor += 1
             continue
         if char == "(":
-            depth += 1
+            in_set = True
             cursor += 1
             continue
         if char == ")":
-            depth = max(0, depth - 1)
+            in_set = False
             cursor += 1
             continue
-        if depth == 0 and _scan_word_at(text, cursor, "do"):
+        if not in_set and _scan_word_at(text, cursor, "do"):
             return cursor + 2
         cursor += 1
     return None

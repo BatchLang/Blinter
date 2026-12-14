@@ -4,7 +4,7 @@ from pathlib import Path
 import threading
 from typing import Dict, List, Optional
 
-from blinter.io.discovery import symlink_chain_blocks
+from blinter.io.discovery import container_escapes, symlink_chain_blocks
 from blinter.logging_config import logger
 
 _LINES_CACHE_LOCK = threading.Lock()
@@ -17,7 +17,7 @@ def get_cached_lines(
     """Return cached lines for path when lines_cache is set (thread-safe read)."""
     if lines_cache is None:
         return None
-    if symlink_chain_blocks(path):
+    if container_escapes(path) or symlink_chain_blocks(path):
         logger.debug("Not opening cached path %s", path)
         return None
     resolved = path.resolve()
@@ -34,7 +34,7 @@ def store_cached_lines(
     lines: List[str],
 ) -> None:
     """Store lines for path in the shared cache (thread-safe write)."""
-    if symlink_chain_blocks(path):
+    if container_escapes(path) or symlink_chain_blocks(path):
         logger.debug("Not opening cached path %s", path)
         return
     resolved = path.resolve()

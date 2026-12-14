@@ -368,6 +368,29 @@ Describe 'Update-BlinterUserPath.ps1' {
 }
 
 Describe 'Write-BlinterSessionPath.ps1' {
+    It 'does not append the install folder when it is already on PATH' {
+        $fixture = Join-Path $script:InstallerPsRoot 'Write-BlinterSessionPath.ps1'
+        $cmdFile = Join-Path $TestDrive 'session-present.cmd'
+        $start = New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $start.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$fixture`""
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.CreateNoWindow = $true
+        $start.EnvironmentVariables['BLINTER_BIN'] = 'C:\Blinter\bin'
+        $start.EnvironmentVariables['BLINTER_PATH_CMD'] = $cmdFile
+        $start.EnvironmentVariables['BLINTER_WHERE_WARN'] = Join-Path $TestDrive 'present-where.txt'
+        $start.EnvironmentVariables['Path'] = 'C:\Tools;C:\Blinter\bin'
+        $process = [System.Diagnostics.Process]::Start($start)
+        $null = $process.StandardOutput.ReadToEnd()
+        $null = $process.StandardError.ReadToEnd()
+        $process.WaitForExit()
+        $process.ExitCode | Should -Be 0
+        $written = @(Get-Content -LiteralPath $cmdFile)
+        $written[1] | Should -Be 'set "PATH=C:\Tools;C:\Blinter\bin"'
+    }
+
     It 'writes a SET line that keeps !, percent, ampersand, and a trailing empty segment' {
         $fixture = Join-Path $script:InstallerPsRoot 'Write-BlinterSessionPath.ps1'
         $cmdFile = Join-Path $TestDrive 'session.cmd'
@@ -688,5 +711,58 @@ Describe 'Get-DownloadedFileSize.ps1' {
         } finally {
             Remove-Item Env:BLINTER_TEMP -ErrorAction SilentlyContinue
         }
+    }
+}
+
+Describe 'Stop-InstalledBlinter.ps1' {
+    It 'waits until the stopped blinter.exe can be replaced' {
+        $bin = Join-Path $TestDrive 'stop-bin'
+        New-Item -ItemType Directory -Path $bin | Out-Null
+        $target = Join-Path $bin 'blinter.exe'
+        Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\cmd.exe') -Destination $target
+        $proc = Start-Process -FilePath $target -ArgumentList '/d','/c','ping -n 30 127.0.0.1 >nul' -PassThru -WindowStyle Hidden
+        Start-Sleep -Milliseconds 200
+        $env:BLINTER_BIN = $bin
+        try {
+            & (Join-Path $script:InstallerPsRoot 'Stop-InstalledBlinter.ps1')
+            $LASTEXITCODE | Should -Be 0
+            $stream = [System.IO.File]::Open($target, 'Open', 'ReadWrite', 'None')
+            $stream.Dispose()
+        } finally {
+            Remove-Item Env:BLINTER_BIN -ErrorAction SilentlyContinue
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+        }
+    }
+}
+
+Describe 'Write-BlinterSessionPath.ps1 shadow warning' {
+    It 'keeps the session PATH file when another blinter is earlier' {
+        $root = Join-Path $TestDrive 'shadow'
+        $earlier = Join-Path $root 'earlier'
+        $bin = Join-Path $root 'bin'
+        New-Item -ItemType Directory -Path $earlier, $bin | Out-Null
+        Set-Content -LiteralPath (Join-Path $earlier 'blinter.cmd') -Value "@echo off`r`n" -Encoding ASCII
+        $cmdFile = Join-Path $root 'session.cmd'
+        $warnFile = Join-Path $root 'where.txt'
+        $start = New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $fixture = Join-Path $script:InstallerPsRoot 'Write-BlinterSessionPath.ps1'
+        $start.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$fixture`""
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.CreateNoWindow = $true
+        $start.EnvironmentVariables['Path'] = $earlier
+        $start.EnvironmentVariables['BLINTER_BIN'] = $bin
+        $start.EnvironmentVariables['BLINTER_PATH_CMD'] = $cmdFile
+        $start.EnvironmentVariables['BLINTER_WHERE_WARN'] = $warnFile
+        $proc = [System.Diagnostics.Process]::Start($start)
+        $null = $proc.StandardOutput.ReadToEnd()
+        $err = $proc.StandardError.ReadToEnd()
+        $proc.WaitForExit()
+        $proc.ExitCode | Should -Be 0 -Because $err
+        Test-Path -LiteralPath $cmdFile | Should -BeTrue
+        $warning = Get-Content -LiteralPath $warnFile -Raw
+        $warning | Should -Match 'earlier on PATH'
     }
 }

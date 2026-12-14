@@ -1,0 +1,12 @@
+{
+  "config": {},
+  "description": "A special after the ) that closed a FOR /F set is not E047",
+  "lines": {},
+  "must_not": [
+    "E047"
+  ],
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

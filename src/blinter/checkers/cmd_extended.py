@@ -9,6 +9,7 @@ from functools import lru_cache
 import re
 from typing import Dict, List, NamedTuple, Optional, Set
 
+from blinter.checkers.advanced.set_a import _tokens_after_for
 from blinter.constants import MAX_LINE_LENGTH, SYSTEM_ENV_VARS
 from blinter.logging_config import logger
 from blinter.models import LintIssue
@@ -19,10 +20,12 @@ from blinter.parsing.context import (
     _is_caret_escaped,
     _is_comment_line,
     _is_echo_statement,
+    _open_paren_depth,
     _split_command_separators,
     _split_pipe_stages,
     _split_tokens,
     _split_unquoted,
+    _strip_leading_if_predicates,
     caret_joins_next_physical_line,
 )
 from blinter.parsing.structure import (
@@ -69,9 +72,7 @@ _SET_P_NAME_RE = re.compile(
 )
 _FOR_F_HEAD_RE = re.compile(r"for\s+/f\b", re.IGNORECASE)
 _FOR_F_IN_WORD_RE = re.compile(r"\bin\b", re.IGNORECASE)
-_FOR_F_SINGLE_QUOTE_BODY_RE = re.compile(r"\s*\(\s*'([^']*)'")
 _FOR_F_USEBACKQ_WORD_RE = re.compile(r"usebackq?\b", re.IGNORECASE)
-_FOR_F_BACKTICK_IN_RE = re.compile(r"\bin\s*\(\s*`([^`]*)`", re.IGNORECASE)
 _UNARY_IF_RE = re.compile(
     r"\bif\s+(?:/i\s+)?(?:not\s+)?(?:exist|defined|errorlevel|cmdextversion)\b",
     re.IGNORECASE,
@@ -123,7 +124,6 @@ _NO_SWITCH_COMMANDS = frozenset(
         "popd",
     }
 )
-_NO_ARG_COMMANDS = frozenset({"cls", "pause", "ver", "popd", "endlocal"})
 _EXTENDED_RULES = {
     "E043": RULES["E043"],
     "E044": RULES["E044"],
@@ -200,8 +200,9 @@ def check_extended_syntax_line(
     issues: List[LintIssue] = []
     if not stripped or _is_comment_line(stripped):
         return issues
+    issues.extend(_check_e043_colon_block(stripped, line_num, lines))
     issues.extend(_check_e044_else_newline(stripped, line_num, lines))
-    issues.extend(_check_e045_switches(stripped, line_num, lines))
+    issues.extend(_check_e045_switches(stripped, line_num))
     issues.extend(_check_e046_malformed_redir(stripped, line_num))
     issues.extend(_check_e047_for_f_unescaped(stripped, line_num))
     issues.extend(_check_e047_echo_parens(stripped, line_num, lines))
@@ -330,24 +331,66 @@ def _check_e049_trailing_bang(
     return issues
 
 
+_ELSE_BLOCK_CLOSE_RE = re.compile(r"^\)\s*else\b", re.IGNORECASE)
+_COLON_THEN_ELSE_RE = re.compile(r"\)\s*else\b", re.IGNORECASE)
+_SAME_LINE_COLON_RE = re.compile(r"\(\s*::")
+
+
+def _remark_block_depth(stripped: str, line_num: int, lines: List[str]) -> int:
+    """Return the block depth of a ``::`` remark, or 0 when the line has none."""
+    before = _paren_depth_before_line(lines, line_num)
+    if stripped.startswith("::"):
+        return before
+    match = _SAME_LINE_COLON_RE.search(stripped)
+    if match is None:
+        return 0
+    return before + _open_paren_depth(stripped[: match.end()])
+
+
+def _closer_line_breaks_else(lines: List[str], line_num: int, depth: int) -> bool:
+    """True when this remark's block is closed by ``) ELSE``."""
+    for later in range(line_num + 1, len(lines) + 1):
+        before = _paren_depth_before_line(lines, later)
+        if before < depth:
+            return False
+        if before != depth:
+            continue
+        closer = lines[later - 1].strip()
+        if _ELSE_BLOCK_CLOSE_RE.match(closer):
+            return True
+        if closer.startswith(")"):
+            return False
+    return False
+
+
 def _check_e043_colon_block(
     stripped: str, line_num: int, lines: Optional[List[str]]
 ) -> List[LintIssue]:
-    """E043: ``::`` used as a comment inside a parenthesized block."""
-    if not stripped.startswith("::"):
-        return []
+    """E043: ``::`` before ``) ELSE`` makes that ELSE unexpected.
+
+    A ``::`` remark in a plain parenthesized block still runs the next command.
+    The same remark makes ``) else`` a syntax error. ``::`` inside a FOR set
+    is set text.
+    """
     if lines is None:
         return []
-    if _paren_depth_before_line(lines, line_num) <= 0:
-        return []
-    # ``::`` inside ``FOR ... IN (`` is set text. It does not break the loop.
     if _line_is_in_for_set(lines, line_num):
+        return []
+    depth = _remark_block_depth(stripped, line_num, lines)
+    if depth <= 0:
+        return []
+    same_line = False
+    if not stripped.startswith("::"):
+        match = _SAME_LINE_COLON_RE.search(stripped)
+        if match is not None:
+            same_line = _COLON_THEN_ELSE_RE.search(stripped[match.end() :]) is not None
+    if not same_line and not _closer_line_breaks_else(lines, line_num, depth):
         return []
     return [
         _issue(
             line_num,
             "E043",
-            "Double-colon comments inside parentheses are parsed as labels and break the block",
+            "Double-colon comment makes ) ELSE unexpected",
         )
     ]
 
@@ -458,197 +501,48 @@ def _e045_switch_issues(
     return issues
 
 
-_SIMPLE_EXPANSION_RE = re.compile(r"^%([A-Za-z_][\w]*)%$|^!([A-Za-z_][\w]*)!$")
-
-
-def _unquoted_stored_set_value(value: str) -> str:
-    """Return the text an unquoted SET stores before a redirect.
-
-    ``set name=1>nul`` and ``set name=1<nul`` store nothing. ``set
-    name=12>nul`` stores ``12``. ``set name=1^>nul`` stores ``1>nul``.
-    """
-    stored: List[str] = []
-    index = 0
-    length = len(value)
-    while index < length:
-        char = value[index]
-        if char == "^" and index + 1 < length:
-            stored.append(value[index + 1])
-            index += 2
-            continue
-        if char in "><":
-            if len(stored) == 1 and stored[0].isdigit():
-                stored.clear()
-            break
-        stored.append(char)
-        index += 1
-    return "".join(stored)
-
-
-def _stored_plain_set_value(raw: str) -> str:
-    """Return the text a plain SET actually stores.
-
-    A quoted assignment keeps the characters inside the quotes. An unquoted
-    assignment stops at a redirect, so ``set name=1>nul`` stores nothing and
-    ``set name=12>nul`` stores ``12``.
-    """
-    text = raw.strip()
-    if text.endswith('"'):
-        return text[:-1].strip()
-    return _unquoted_stored_set_value(text)
-
-
-def _redirection_only(value: str) -> bool:
-    """True when stored text is only redirections, such as ``1>nul``."""
-    text = value.strip()
-    if ">" not in text and "<" not in text:
-        return False
-    return not _strip_redirections(text).strip()
-
-
-def _latest_plain_set_value(
-    lines: List[str], line_num: int, name: str
-) -> Optional[str]:
-    """Return the latest plain SET value of ``name`` before this line.
-
-    A later ``SET /A`` or ``SET /P`` of the same name hides an earlier
-    redirection. No assignment means the expansion is not known.
-    """
-    for earlier in range(line_num - 2, -1, -1):
-        for parsed in reversed(_set_commands_on_line(lines[earlier])):
-            if parsed.name.lower() != name:
-                continue
-            if parsed.kind != "plain":
-                logger.debug(
-                    "E045 %s on line %d is assigned by SET /%s on line %d",
-                    name,
-                    line_num,
-                    parsed.kind,
-                    earlier + 1,
-                )
-                return None
-            return _stored_plain_set_value(parsed.value)
-    return None
-
-
-def _stored_value_is_not_an_argument(
-    value: Optional[str], token: str, line_num: int, *, delayed: bool
-) -> bool:
-    """True when a known SET value adds no argument to CLS, VER, and the rest.
-
-    ``!name!`` expands after redirection is parsed, so a stored ``1>nul`` is
-    literal argument text. ``%name%`` expands first, so that same text is a
-    redirection.
-    """
-    if value is None:
-        return False
-    if value == "":
-        logger.debug("E045 %s on line %d expands to empty", token, line_num)
-        return True
-    if delayed:
-        logger.debug(
-            "E045 %s on line %d expands after redirection is parsed",
-            token,
-            line_num,
-        )
-        return False
-    if not _redirection_only(value):
-        return False
-    logger.debug(
-        "E045 treating %s on line %d as a redirection (%s)",
-        token,
-        line_num,
-        value.strip(),
-    )
-    return True
-
-
-def _known_redirection_expansion(
-    token: str, lines: Optional[List[str]], line_num: int
-) -> bool:
-    """True when ``token`` expands to nothing or to a stored redirection.
-
-    An empty expansion is not an argument: ``set name=1>nul`` never defines
-    ``name``. ``set name=1^>nul`` and ``set "name=1>nul"`` store ``1>nul``.
-    """
-    if lines is None:
-        return False
-    match = _SIMPLE_EXPANSION_RE.match(token)
-    if match is None:
-        return False
-    percent_name = _regex_group(match, 1)
-    delayed_name = _regex_group(match, 2)
-    if delayed_name:
-        stack = _delayed_stack_before_line(lines, line_num)
-        if not stack or not stack[-1]:
-            logger.debug(
-                "E045 !%s! is literal text because delayed expansion is off",
-                delayed_name,
-            )
-            return False
-    name = percent_name or delayed_name
-    if not name:
-        return False
-    return _stored_value_is_not_an_argument(
-        _latest_plain_set_value(lines, line_num, name.lower()),
-        token,
-        line_num,
-        delayed=bool(delayed_name),
-    )
-
-
-def _e045_argument_token(token: str, lines: Optional[List[str]], line_num: int) -> bool:
-    """True when ``token`` is an argument rather than a switch or redirection."""
-    if _SWITCH_TOKEN_RE.match(token) or token == "/?":
-        return False
-    return not _known_redirection_expansion(token, lines, line_num)
-
-
-def _check_e045_switches(
-    stripped: str, line_num: int, lines: Optional[List[str]] = None
-) -> List[LintIssue]:
-    """E045: unknown slash-switches or extra args on internals."""
+def _check_e045_switches(stripped: str, line_num: int) -> List[LintIssue]:
+    """E045: an unknown slash-switch on an internal command."""
     if _skip_comment_or_echo(stripped):
         return []
     issues: List[LintIssue] = []
     body = _command_body(stripped) or stripped
     for raw_segment in _split_amp_commands(body):
         for raw_stage in _split_pipe_stages(raw_segment):
-            _collect_e045_stage_issues(raw_stage, line_num, issues, lines)
+            _collect_e045_stage_issues(raw_stage, line_num, issues)
     return issues
 
 
-def _collect_e045_stage_issues(
-    raw_stage: str,
-    line_num: int,
-    issues: List[LintIssue],
-    lines: Optional[List[str]] = None,
+def _collect_e045_from_tokens(
+    tokens: List[str], line_num: int, issues: List[LintIssue]
 ) -> None:
-    """Record E045 findings for one pipe stage."""
-    segment = _strip_redirections(raw_stage).strip().lstrip("@").lstrip("(").strip()
-    if not segment:
-        return
-    tokens = _split_tokens(segment)
+    """Record E045 for this command and for the command IF or FOR actually runs."""
     if not tokens:
         return
     command = tokens[0].lower()
     issues.extend(
         _e045_switch_issues(command, _leading_switch_tokens(tokens), line_num)
     )
-    if command not in _NO_ARG_COMMANDS:
+    if command == "if":
+        rest = _strip_leading_if_predicates(tokens)
+        if rest is not tokens and rest:
+            _collect_e045_from_tokens(rest, line_num, issues)
         return
-    remainder = [
-        tok for tok in tokens[1:] if _e045_argument_token(tok, lines, line_num)
-    ]
-    if not remainder:
+    if command != "for":
         return
-    issues.append(
-        _issue(
-            line_num,
-            "E045",
-            f"{command.upper()} does not take arguments",
-        )
-    )
+    after_do = _tokens_after_for(tokens)
+    if after_do:
+        _collect_e045_from_tokens(after_do, line_num, issues)
+
+
+def _collect_e045_stage_issues(
+    raw_stage: str, line_num: int, issues: List[LintIssue]
+) -> None:
+    """Record E045 findings for one pipe stage."""
+    segment = _strip_redirections(raw_stage).strip().lstrip("@").lstrip("(").strip()
+    if not segment:
+        return
+    _collect_e045_from_tokens(_split_tokens(segment), line_num, issues)
 
 
 def _check_e046_malformed_redir(stripped: str, line_num: int) -> List[LintIssue]:
@@ -672,12 +566,81 @@ def _unescaped_specials(command_text: str) -> bool:
     return False
 
 
+class _ForFCommand(NamedTuple):
+    """One FOR /F command body and the index after the mark that ended it."""
+
+    text: str
+    end: int
+
+
+def _skip_for_f_spaces(text: str, index: int) -> int:
+    """Return the index after spaces and tabs."""
+    while index < len(text) and text[index] in " \t":
+        index += 1
+    return index
+
+
+def _for_f_body_open(text: str, index: int, closer: str) -> int | None:
+    """Return the index of the command text after ``(`` and ``closer``."""
+    index = _skip_for_f_spaces(text, index)
+    if index >= len(text) or text[index] != "(":
+        return None
+    index = _skip_for_f_spaces(text, index + 1)
+    if index >= len(text) or text[index] != closer:
+        return None
+    return index + 1
+
+
+def _step_for_f_body(
+    text: str, index: int, quote: bool, closer: str
+) -> tuple[int, bool] | None:
+    """Advance one command character. None means the body ended at ``index``."""
+    char = text[index]
+    if char == closer:
+        return None
+    if quote:
+        return index + 1, char != '"'
+    if char == "^" and index + 1 < len(text) and text[index + 1] == ")":
+        return index + 2, False
+    if char == '"':
+        return index + 1, True
+    if char == ")":
+        return None
+    return index + 1, False
+
+
+def _read_for_f_body(text: str, start: int, closer: str) -> _ForFCommand | None:
+    """Return the command text and the index after the character that ended it."""
+    index = start
+    quote = False
+    length = len(text)
+    while index < length:
+        stepped = _step_for_f_body(text, index, quote, closer)
+        if stepped is None:
+            return _ForFCommand(text[start:index], index + 1)
+        index, quote = stepped
+    return None
+
+
+def _for_f_quoted_body(text: str, index: int, closer: str) -> _ForFCommand | None:
+    """Return one ``IN`` command body and the index after its closing mark.
+
+    ``closer`` is ``'`` or a backtick. The first ``)`` that is not inside
+    double quotes, and not escaped by a caret, already ended the set. A
+    special after that ``)`` is not part of the command.
+    """
+    start = _for_f_body_open(text, index, closer)
+    if start is None:
+        return None
+    return _read_for_f_body(text, start, closer)
+
+
 def _for_f_single_quote_commands(text: str) -> List[str]:
     """Return ``IN ('command')`` bodies of each FOR /F, scanning once.
 
     Each FOR /F is paired with the first following ``in`` word, as in
-    ``for /f ... in ('cmd')``. A single forward pass keeps this linear on long
-    lines, where a lazy ``.*`` pattern would rescan the line for every FOR /F.
+    ``for /f ... in ('cmd')``. The body stops at ``'`` or at the ``)`` that
+    closes the set. A single forward pass keeps this linear on long lines.
     """
     commands: List[str] = []
     position = 0
@@ -688,15 +651,15 @@ def _for_f_single_quote_commands(text: str) -> List[str]:
         in_word = _FOR_F_IN_WORD_RE.search(text, head.end())
         if in_word is None:
             break
-        body = _FOR_F_SINGLE_QUOTE_BODY_RE.match(text, in_word.end())
+        body = _for_f_quoted_body(text, in_word.end(), "'")
         if body is None:
             position = in_word.end()
             continue
         if _usebackq_option_before(text, head.end(), in_word.start()):
-            position = body.end()
+            position = body.end
             continue
-        commands.append(body.group(1))
-        position = body.end()
+        commands.append(body.text)
+        position = body.end
     return commands
 
 
@@ -705,11 +668,28 @@ def _usebackq_option_before(text: str, head_end: int, in_start: int) -> bool:
     return _FOR_F_USEBACKQ_WORD_RE.search(text, head_end, in_start) is not None
 
 
+def _last_backtick_body(text: str, start: int) -> _ForFCommand | None:
+    """Return the last backtick ``IN`` body at or after ``start``."""
+    last: _ForFCommand | None = None
+    cursor = start
+    while True:
+        in_word = _FOR_F_IN_WORD_RE.search(text, cursor)
+        if in_word is None:
+            return last
+        found = _for_f_quoted_body(text, in_word.end(), "`")
+        if found is None:
+            cursor = in_word.end()
+            continue
+        last = found
+        cursor = found.end
+
+
 def _for_f_usebackq_commands(text: str) -> List[str]:
     """Return the backtick ``IN (`command`)`` body that follows ``usebackq``.
 
-    Mirrors one greedy match per FOR /F: the last ``in (`...`)`` after the first
-    ``usebackq`` that follows the FOR /F keyword, found without nested scans.
+    The last ``in (`...`)`` after the first ``usebackq`` that follows the
+    FOR /F keyword. The body stops at the backtick or at the ``)`` that
+    closes the set.
     """
     commands: List[str] = []
     position = 0
@@ -720,11 +700,11 @@ def _for_f_usebackq_commands(text: str) -> List[str]:
         option = _FOR_F_USEBACKQ_WORD_RE.search(text, head.end())
         if option is None:
             break
-        bodies = list(_FOR_F_BACKTICK_IN_RE.finditer(text, option.end()))
-        if not bodies:
+        found = _last_backtick_body(text, option.end())
+        if found is None:
             break
-        commands.append(bodies[-1].group(1))
-        position = bodies[-1].end()
+        commands.append(found.text)
+        position = found.end
     return commands
 
 

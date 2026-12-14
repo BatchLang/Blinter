@@ -2,7 +2,13 @@
 $ErrorActionPreference = 'Stop'
 $bin = [string]$env:BLINTER_BIN
 $path = [string][Environment]::GetEnvironmentVariable('Path', 'Process')
-if ([string]::IsNullOrEmpty($path)) {
+$present = $false
+foreach ($segment in @($path -split ';')) {
+    if ($segment -ieq $bin) { $present = $true }
+}
+if ($present) {
+    $new = $path
+} elseif ([string]::IsNullOrEmpty($path)) {
     $new = $bin
 } else {
     $new = $path + ';' + $bin
@@ -40,7 +46,14 @@ if ($first -and ($first -ine $target)) {
     $warning = $warning + "`r`n" + 'The standalone folder was appended and will not win:'
     $warning = $warning + "`r`n" + $bin + "`r`n"
     $warnBytes = $encoding.GetBytes($warning)
-    if ($encoding.GetString($warnBytes) -ne $warning) { exit 2 }
+    if ($encoding.GetString($warnBytes) -ne $warning) {
+        $warning = 'WARNING: Another blinter is earlier on PATH and will run instead.'
+        $warning = $warning + "`r`n" + 'That path could not be shown in this console code page.'
+        $warning = $warning + "`r`n" + 'The standalone folder was appended and will not win:'
+        $warning = $warning + "`r`n"
+        $warnBytes = $encoding.GetBytes($warning)
+        if ($encoding.GetString($warnBytes) -ne $warning) { exit 0 }
+    }
     [System.IO.File]::WriteAllBytes([string]$env:BLINTER_WHERE_WARN, $warnBytes)
 }
 exit 0

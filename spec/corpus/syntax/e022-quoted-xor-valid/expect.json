@@ -1,0 +1,14 @@
+{
+  "config": {},
+  "description": "Quoted SET /A caret is XOR",
+  "lines": {},
+  "must_not": [
+    "E022",
+    "E023"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

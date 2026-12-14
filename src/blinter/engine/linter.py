@@ -21,7 +21,7 @@ from blinter.checkers.orchestration import (
 )
 from blinter.engine.dependencies import _collect_called_vars
 from blinter.engine.lines_cache import store_cached_lines
-from blinter.io.discovery import refuses_open
+from blinter.io.discovery import container_escapes, lexical_link_root, refuses_open
 from blinter.io.encoding import _validate_and_read_file
 from blinter.logging_config import logger
 from blinter.models import BlinterConfig, LintIssue, RuleSeverity
@@ -89,11 +89,18 @@ def lint_batch_file(  # pylint: disable=too-many-locals
     scan_root = config.scan_root
     if scan_root is None:
         parent = Path(file_path).parent
-        scan_root = str(parent if refuses_open(parent) else parent.resolve())
+        if (
+            refuses_open(file_path)
+            or refuses_open(parent)
+            or container_escapes(file_path)
+        ):
+            raise ValueError(f"Path was not opened: {file_path}")
+        linked = lexical_link_root(file_path)
+        scan_root = str(parent.resolve() if linked is None else linked)
 
     # Read and validate file
     lines, _encoding_used, line_ending_info, overlong_lines = _validate_and_read_file(
-        file_path
+        file_path, scan_root
     )
     if lines_cache is not None:
         store_cached_lines(lines_cache, Path(file_path), lines)

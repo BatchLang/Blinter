@@ -19,6 +19,7 @@ from scripts.verify import (
     _parse_project_name,
     _require_cpython,
     _require_uv,
+    _run_pyproject_fmt,
     _set_project_name,
     _shellcheck_command,
     select_steps,
@@ -256,6 +257,53 @@ def test_directory_targets_are_not_file_lists() -> None:
     assert "src" in bandit.command
     assert "scripts" in bandit.command
     assert "tests" not in bandit.command
+
+
+def test_pyproject_fmt_fix_fails_when_the_formatter_rejects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rejection leaves the file unchanged and must fail the gate."""
+    pyproject = tmp_path / "pyproject.toml"
+    original = '[project]\nname = "Blinter"\nversion = "not a version"\n'
+    pyproject.write_text(original, encoding="utf-8")
+
+    def fake_run(
+        args: list[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            args=args,
+            returncode=1,
+            stdout="",
+            stderr="pyproject.toml: project.version is not a valid PEP 440 version\n",
+        )
+
+    monkeypatch.setattr("scripts.verify.subprocess.run", fake_run)
+    with pytest.raises(SystemExit, match="pyproject-fmt"):
+        _run_pyproject_fmt(fix=True, cwd=tmp_path)
+    assert pyproject.read_text(encoding="utf-8") == original
+
+
+def test_pyproject_fmt_fix_accepts_a_rewrite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exit 1 with an empty stderr means the formatter rewrote the file."""
+    pyproject = tmp_path / "pyproject.toml"
+    original = '[project]\nname = "Blinter"\n'
+    pyproject.write_text(original, encoding="utf-8")
+
+    def fake_run(
+        args: list[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            args=args,
+            returncode=1,
+            stdout="rewrote pyproject.toml\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr("scripts.verify.subprocess.run", fake_run)
+    _run_pyproject_fmt(fix=True, cwd=tmp_path)
+    assert 'name = "Blinter"' in pyproject.read_text(encoding="utf-8")
 
 
 def test_require_uv_exits_when_missing(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -11,7 +11,7 @@ After [installation](/installation), `blinter` and `python -m blinter` take the 
 # Analyze a single batch file
 blinter script.bat
 
-# Analyze all batch files in a directory (recursive)
+# Analyze a directory of batch files (recursive)
 blinter /path/to/batch/files
 
 # Analyze batch files in directory only (non-recursive)
@@ -179,7 +179,11 @@ blinter scripts --baseline blinter-baseline.json --update-baseline
 ]
 ```
 
-Paths use POSIX separators and are relative to the directory that contains the baseline file, so the same file works on Windows and on POSIX. `--update-baseline` rewrites the file from the current findings and keeps entries for files that were not scanned. A new finding exits 1 only when its severity is at or above `--fail-on` (or `fail_on`). A stale entry, one that no longer matches any finding in a file that was scanned, always exits 1.
+Paths use POSIX separators and are relative to the directory that contains the baseline file, so the same file works on Windows and on POSIX.
+`--update-baseline` rewrites the file from the current findings and keeps entries for files that were not scanned.
+That rewrite exits 0 when every file was processed, even if findings are at or above the threshold, and exits 1 when a file could not be processed or the baseline could not be written.
+A check with `--baseline` and without `--update-baseline` exits 1 for a new finding at or above `--fail-on` (or `fail_on`).
+A stale entry, one that no longer matches any finding in a file that was scanned, always exits 1.
 
 The JSON report adds `summary.baselined_issues` and `stale_baseline_entries`. Text output lists stale entries. SARIF lists the new findings. A stale entry still exits 1. Exit codes are on the [CI](/ci) page.
 

@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "SET /A &= and <<= define the variable",
+  "lines": {},
+  "must_not": [
+    "E006"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

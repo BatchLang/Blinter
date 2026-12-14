@@ -50,6 +50,9 @@ BACKUP_DIR=""
 CURRENT_VERSION=""
 NEEDS_BACKUP=0
 INSTALL_TOUCHED=0
+INSTALL_COMPLETE=0
+PROFILE_RESTORE_FROM=""
+PROFILE_RESTORE_TO=""
 
 log() {
     printf '%s\n' "$*"
@@ -113,13 +116,20 @@ on_exit() {
     local status=$?
     trap - EXIT
     if [[ ${status} -ne 0 ]]; then
-        restore_previous_install || true
-        log ""
-        log "+--------------------------------------------------------+"
-        log "+ Installation failed. Please review the errors above.   +"
-        log "+--------------------------------------------------------+"
-        log ""
-        log "For help, visit: ${ISSUES_URL}"
+        if [[ -n ${PROFILE_RESTORE_FROM} && -f ${PROFILE_RESTORE_FROM} && -n ${PROFILE_RESTORE_TO} ]]; then
+            cat -- "${PROFILE_RESTORE_FROM}" >"${PROFILE_RESTORE_TO}" || true
+        fi
+        # A startup-file failure exits non-zero after the binary is in place.
+        # That exit must not put the previous binary back or delete a fresh one.
+        if [[ ${INSTALL_COMPLETE} -eq 0 ]]; then
+            restore_previous_install || true
+            log ""
+            log "+--------------------------------------------------------+"
+            log "+ Installation failed. Please review the errors above.   +"
+            log "+--------------------------------------------------------+"
+            log ""
+            log "For help, visit: ${ISSUES_URL}"
+        fi
     fi
     if [[ -n ${WORK_DIR} && -d ${WORK_DIR} ]]; then
         rm -rf -- "${WORK_DIR}"
@@ -335,7 +345,8 @@ inspect_current_install() {
     if [[ -n ${installed_release} && ${installed_release} == "${TAG}" ]]; then
         if [[ ${binary_present} -eq 1 && -n ${CURRENT_VERSION} && ${installed_arch} == "${REQUESTED_ARCH}" ]]; then
             log "Blinter ${TAG} is already installed and up to date."
-            update_shell_profiles
+            INSTALL_COMPLETE=1
+            update_shell_profiles || exit 1
             exit 0
         fi
         if [[ ${binary_present} -eq 1 && -n ${CURRENT_VERSION} ]]; then
@@ -529,22 +540,38 @@ profile_must_exist() {
 }
 
 update_one_profile() {
-    local file=$1 stripped
+    local file=$1 staged backup
     if profile_has_current_block "${file}"; then
         log "Blinter already in ${file}"
         return 0
     fi
-    # The caller runs this in an if, which turns off set -e, so each step reports its own failure.
-    if [[ -f ${file} ]]; then
-        stripped="${WORK_DIR}/profile.stripped"
-        strip_path_block <"${file}" >"${stripped}" || return 1
-        # Write through the original path so permissions and symlinks survive.
-        cat -- "${stripped}" >"${file}" || return 1
-        if [[ -s ${file} && -n $(tail -c 1 -- "${file}") ]]; then
-            printf '\n' >>"${file}" || return 1
+    # Stage the new file, then copy it through the original path so a symlink stays a symlink.
+    # A failed copy restores the backup. The EXIT trap does the same if the shell is signalled.
+    staged="${WORK_DIR}/profile.staged"
+    backup="${WORK_DIR}/profile.backup"
+    rm -f -- "${staged}" "${backup}"
+    if [[ -f ${file} || -L ${file} ]]; then
+        strip_path_block <"${file}" >"${staged}" || return 1
+        if [[ -s ${staged} && -n $(tail -c 1 -- "${staged}") ]]; then
+            printf '\n' >>"${staged}" || return 1
         fi
+        cp -p -- "${file}" "${backup}" || return 1
     fi
-    path_block >>"${file}" || return 1
+    path_block >>"${staged}" || return 1
+    PROFILE_RESTORE_FROM=${backup}
+    PROFILE_RESTORE_TO=${file}
+    if ! cat -- "${staged}" >"${file}"; then
+        if [[ -f ${backup} ]]; then
+            cat -- "${backup}" >"${file}" || true
+        else
+            rm -f -- "${file}"
+        fi
+        PROFILE_RESTORE_FROM=""
+        PROFILE_RESTORE_TO=""
+        return 1
+    fi
+    PROFILE_RESTORE_FROM=""
+    PROFILE_RESTORE_TO=""
     log "Blinter added to ${file}"
 }
 
@@ -569,6 +596,7 @@ update_shell_profiles() {
     if command -v fish >/dev/null 2>&1 || [[ ${SHELL:-} == */fish ]]; then
         log "NOTE: fish does not read these files. Run: fish_add_path $(shell_quote "${BIN_DIR}")"
     fi
+    return "${failures}"
 }
 
 # The install folder is appended, so any blinter already on PATH keeps winning.
@@ -619,8 +647,15 @@ main() {
     extract_archive
     install_binary
     write_release_marker
-    update_shell_profiles
+    INSTALL_COMPLETE=1
+    local profile_status=0
+    update_shell_profiles || profile_status=$?
     warn_if_shadowed
+    if [[ ${profile_status} -ne 0 ]]; then
+        log ""
+        warn "Blinter ${TAG} is installed, but a shell startup file was not updated."
+        exit "${profile_status}"
+    fi
     print_success
 }
 

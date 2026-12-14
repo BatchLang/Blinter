@@ -1,0 +1,17 @@
+{
+  "description": "FOR /F options in single quotes are not an options string (E038)",
+  "rules": [
+    "E038"
+  ],
+  "lines": {
+    "2": [
+      "E038"
+    ]
+  },
+  "must_not": [],
+  "config": {},
+  "oracle": "run",
+  "tags": [
+    "syntax"
+  ]
+}

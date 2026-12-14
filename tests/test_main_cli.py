@@ -2962,6 +2962,40 @@ class TestBaselineCli:
         assert "SEC008" not in output
 
 
+def test_target_scan_root_rejects_escaping_junction_before_resolve(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A junction that leaves its parent is rejected before Path.resolve."""
+    outside = tmp_path / "outside"
+    scan = tmp_path / "scan"
+    outside.mkdir()
+    scan.mkdir()
+    (outside / "secret.bat").write_text("@echo off\n", encoding="utf-8")
+    junction = scan / "junction"
+    if shutil.which("cmd") is None:
+        pytest.skip("cmd.exe is required to create a directory junction")
+    completed = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(junction), str(outside)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        pytest.skip(f"junction creation failed: {completed.stderr}")
+
+    def fail_resolve(self: Path) -> Path:
+        raise AssertionError(f"resolve called for {self}")
+
+    monkeypatch.setattr(Path, "resolve", fail_resolve)
+    with pytest.raises(SystemExit) as exit_info:
+        _target_scan_root(str(junction / "secret.bat"))
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert "was not opened" in captured.err
+
+
 def test_target_scan_root_rejects_unc_before_resolve(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

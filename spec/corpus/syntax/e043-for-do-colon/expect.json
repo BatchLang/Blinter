@@ -1,17 +1,9 @@
 {
   "config": {},
-  "description": "A double-colon remark inside the FOR DO block is still E043",
-  "lines": {
-    "3": [
-      "E043"
-    ]
-  },
-  "must_not": [],
+  "description": "A double-colon remark inside a FOR body still runs the loop",
+  "lines": {},
+  "must_not": ["E043"],
   "oracle": "run",
-  "rules": [
-    "E043"
-  ],
-  "tags": [
-    "syntax"
-  ]
+  "rules": [],
+  "tags": ["syntax"]
 }

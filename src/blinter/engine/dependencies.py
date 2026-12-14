@@ -13,7 +13,12 @@ from typing import (
 
 from blinter.constants import MAX_FOLLOW_CALL_DEPTH, MAX_FOLLOW_CALL_FILES
 from blinter.engine.lines_cache import get_cached_lines
-from blinter.io.discovery import is_path_under_root, refuses_open, symlink_chain_blocks
+from blinter.io.discovery import (
+    container_escapes,
+    is_path_under_root,
+    refuses_open,
+    symlink_chain_blocks,
+)
 from blinter.io.encoding import _validate_and_read_file
 from blinter.logging_config import logger
 from blinter.parsing.context import _is_blank_or_comment
@@ -55,7 +60,7 @@ def _read_batch_lines(
     """Read batch file lines using encoding detection."""
     if lines is not None:
         return lines
-    if symlink_chain_blocks(path):
+    if container_escapes(path) or symlink_chain_blocks(path):
         logger.debug("Not reading path that must not be opened: %s", path)
         return None
     try:
@@ -280,6 +285,16 @@ def _extract_direct_dependencies(
     return deps
 
 
+def _refuses_resolve(path: Path, scan_root: Optional[str]) -> bool:
+    """True when resolving ``path`` would follow a link or open a device name."""
+    root = Path(scan_root) if scan_root is not None else None
+    return (
+        refuses_open(path)
+        or symlink_chain_blocks(path, root)
+        or container_escapes(path)
+    )
+
+
 def _build_call_dependency_graph(
     batch_files: List[Path],
     scan_root: Optional[str] = None,
@@ -304,6 +319,9 @@ def _build_call_dependency_graph(
     direct_deps: Dict[Path, Set[Path]] = {}
 
     for batch_file in batch_files:
+        if _refuses_resolve(batch_file, scan_root):
+            logger.debug("Not resolving path that must not be opened: %s", batch_file)
+            continue
         batch_file_resolved = batch_file.resolve()
         direct_deps[batch_file_resolved] = _extract_direct_dependencies(
             batch_file,
@@ -364,6 +382,8 @@ def _build_call_dependency_graph(
         return all_deps
 
     for batch_file in batch_files:
+        if _refuses_resolve(batch_file, scan_root):
+            continue
         batch_file_resolved = batch_file.resolve()
         transitive_deps[batch_file_resolved] = get_all_deps(batch_file_resolved, set())
 
@@ -635,9 +655,12 @@ def _collect_called_vars(
         For example, if line 10 has a CALL to a script that defines VAR1 and VAR2,
         the returned dict will have {10: {'VAR1', 'VAR2'}}.
     """
+    called_vars_by_line: Dict[int, Set[str]] = {}
+    if _refuses_resolve(batch_file, scan_root):
+        logger.debug("Not resolving called-script root %s", batch_file)
+        return called_vars_by_line
     batch_file_resolved = batch_file.resolve()
 
-    called_vars_by_line: Dict[int, Set[str]] = {}
     script_vars_cache: Dict[Path, Set[str]] = {}
     call_ctx = _CallLineContext(
         batch_dir=batch_file.parent,

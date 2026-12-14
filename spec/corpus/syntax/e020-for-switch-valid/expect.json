@@ -1,0 +1,13 @@
+{
+  "config": {},
+  "description": "FOR switches with %% variables are valid",
+  "lines": {},
+  "must_not": [
+    "E020"
+  ],
+  "oracle": "run",
+  "rules": [],
+  "tags": [
+    "syntax"
+  ]
+}

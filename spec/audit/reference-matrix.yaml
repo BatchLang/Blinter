@@ -109,6 +109,8 @@ entries:
   - syntax/e003-if-trailing-assign-valid
   - syntax/e003-group-if
   - syntax/e003-group-if-next-line
+  - syntax/e003-for-set-grouped-if
+  - syntax/e003-for-set-glued-if-valid
   - syntax/e004-if-exist-mix
   - syntax/e036-if-exists-typo
   - syntax/e036-if-exist-valid
@@ -192,6 +194,7 @@ entries:
   - syntax/e006-rem-for-name
   - syntax/e006-replacement-other-var
   - syntax/e006-set-a-comma-valid
+  - syntax/e006-compound-assign-valid
   - integration/p002-code-duplication
   - integration/p008-delayed-not-enabled
   - integration/sec010-sensitive-echo
@@ -286,6 +289,8 @@ entries:
   - syntax/e010-at-for
   - syntax/e010-in-glued
   - syntax/e020-for-var-single-percent
+  - syntax/e020-for-switch-percent
+  - syntax/e020-for-switch-valid
   - syntax/e040-for-do-paren-nextline
   - syntax/e040-at-for
   - syntax/e040-for-do-paren-sameline-valid
@@ -365,6 +370,8 @@ entries:
   corpus:
   - syntax/e022-set-a-invalid
   - syntax/e022-unary-minus-valid
+  - syntax/e022-signed-valid
+  - syntax/e022-equality-operator
   - syntax/e023-set-a-unquoted
   - syntax/e023-set-a-quote-later
   - syntax/e023-set-a-parens-valid
@@ -372,6 +379,12 @@ entries:
   - syntax/e022-valid-arithmetic-valid
   - syntax/e023-quoted-set-a-valid
   - syntax/e023-caret-operator-valid
+  - syntax/e022-quoted-and-valid
+  - syntax/e022-if-equality
+  - syntax/e022-percent-arg-valid
+  - syntax/e022-quoted-caret
+  - syntax/e022-quoted-xor-valid
+  - syntax/e023-chained-caret
 - construct: CALL subroutine and GOTO EOF colon rules
   sources:
   - MS Learn goto/call
@@ -468,6 +481,10 @@ entries:
   - syntax/w046-if-numeric-compare
   - syntax/e016-errorlevel-valid-valid
   - syntax/w046-equ-comparison-valid
+  - syntax/w046-octal-eight
+  - syntax/w046-bad-octal-valid
+  - syntax/w046-string-equals-valid
+  - syntax/w046-command-text-valid
 - construct: Percent-tilde (%~) parameter expansion
   sources:
   - vendor/batch-spec/audit/cmd-help/call-help.txt
@@ -546,11 +563,15 @@ entries:
   - W045
   corpus:
   - syntax/e029-set-a-unbalanced
+  - syntax/e022-quoted-and-valid
   - syntax/w045-set-a-octal
+  - syntax/w045-at-set-octal
+  - syntax/w045-echo-command-valid
   - syntax/e023-set-a-unquoted
   - syntax/e029-balanced-set-a-valid
   - syntax/e029-seta-in-block
   - syntax/e029-seta-literal-valid
+  - syntax/e029-chained-paren
   - syntax/w045-decimal-literal-valid
   - syntax/w045-invalid-digit
   - syntax/w045-octal-later
@@ -1043,6 +1064,10 @@ entries:
   - syntax/e038-for-f-skip-invalid
   - syntax/e038-for-f-skip-variable-valid
   - syntax/e038-for-f-tokens-range
+  - syntax/e038-for-f-tokens-zero
+  - syntax/e038-for-f-tokens-zero-valid
+  - syntax/e038-for-f-single-quoted
+  - syntax/e038-for-f-unquoted-keyword-valid
   - syntax/e038-for-f-valid
   - syntax/e038-for-f-tokens-delims-valid
   - syntax/w048-for-f-csv
@@ -1055,6 +1080,13 @@ entries:
   - syntax/w063-for-f-multiline-overflow
   - syntax/w063-for-f-tokens-star-suffix-overflow
   - syntax/w063-for-f-tokens-star-suffix-valid
+  - syntax/w063-apostrophe-paren
+  - syntax/w063-nested-paren
+  - syntax/w063-quoted-open-paren-valid
+  - syntax/w063-quoted-paren-valid
+  - syntax/w063-tilde-overflow
+  - syntax/w063-tilde-valid
+  - syntax/w063-tab-do
   - syntax/w035-explicit-delims-valid
   - syntax/w048-delims-empty-valid
   - syntax/e038-for-f-tokens-variable-valid
@@ -1284,17 +1316,24 @@ entries:
   - syntax/e043-doublecolon-in-block
   - syntax/e043-doublecolon-outside-valid
   - syntax/e043-for-do-colon
+  - syntax/e043-else-colon
+  - syntax/e043-else-same-line
+  - syntax/e043-else-rem-valid
   - syntax/e043-for-set-colon-valid
   - syntax/e044-else-newline
   - syntax/e044-else-sameline-valid
   - syntax/e044-for-set-else-valid
   - syntax/e045-invalid-switch
+  - syntax/e045-after-if-for
   - syntax/e045-switch-valid
   - syntax/e045-ver-pipe-valid
   - syntax/e046-malformed-redir
   - syntax/e046-redir-valid
   - syntax/e046-quoted-redir-valid
   - syntax/e047-for-f-unescaped
+  - syntax/e047-amp-before-close
+  - syntax/e047-after-close-valid
+  - syntax/e047-tick-after-close-valid
   - syntax/e047-useback-raw
   - syntax/e047-echo-parens-block
   - syntax/e047-echo-same-line

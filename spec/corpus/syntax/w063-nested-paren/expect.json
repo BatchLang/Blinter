@@ -1,0 +1,17 @@
+{
+  "config": {},
+  "description": "An opening parenthesis inside a FOR set does not nest",
+  "lines": {
+    "2": [
+      "W063"
+    ]
+  },
+  "must_not": [],
+  "oracle": "run",
+  "rules": [
+    "W063"
+  ],
+  "tags": [
+    "syntax"
+  ]
+}
