@@ -76,6 +76,8 @@ a guard case whose directory is named for a different rule. One cmd.exe oracle c
 
 Each generator supports `--check`, which `verify.py` uses to detect drift. `src/blinter/_build_version.py` is a gitignored build artifact. Do not edit `vendor/batch-spec`; language-level changes belong in `BatchLang/batch-spec`.
 
+The checkout parser stays in `src/blinter/_version_checkout.py`, which is wheel-excluded and listed in the Nuitka `--nofollow-import-to` list, so it is not folded back into `_version.py`.
+
 ## Adding or changing a rule
 
 1. Edit `spec/data/rules.yaml` (and `spec/data/commands-linter.yaml` for command policy changes).

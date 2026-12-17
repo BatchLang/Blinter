@@ -100,7 +100,10 @@ build-backend.source-include = [
   "spec/corpus/**",
   "tests/**",
 ]
-build-backend.wheel-exclude = [ "_build_version.pyi" ]
+build-backend.wheel-exclude = [
+  "_build_version.pyi",
+  "_version_checkout.py",
+]
 
 [tool.black]
 target-version = [ "py311", "py312", "py313", "py314", "py315" ]

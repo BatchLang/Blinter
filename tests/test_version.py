@@ -14,7 +14,8 @@ import zipfile
 import pytest
 from pytest_mock import MockerFixture
 
-from blinter._version import _fallback_version, _pyproject_path, get_version
+from blinter._version import get_version
+from blinter._version_checkout import version_from_checkout
 from blinter.rules.registry import RULE_COUNT
 from tests.conftest import CHECKOUT_ONLY_TEST_MODULES, get_project_version
 
@@ -99,6 +100,7 @@ def _assert_sdist_members(archive: Path) -> None:
         }
         missing = [path for path in _SDIST_PATHS if path not in names]
         assert missing == []
+        assert "src/blinter/_version_checkout.py" in names
         assert any(name.startswith("spec/corpus/") for name in names)
         leaked = [
             name
@@ -123,9 +125,14 @@ def _assert_wheel_is_package_only(archive: Path) -> None:
     """Wheels install the package. Tests and dev scripts stay out."""
     with zipfile.ZipFile(archive) as wheel:
         names = wheel.namelist()
+        version_source = wheel.read("blinter/_version.py").decode("utf-8")
     assert any(name.startswith("blinter/") for name in names)
     leaked = [name for name in names if name.startswith(_WHEEL_EXCLUDED_PREFIXES)]
     assert leaked == []
+    assert "blinter/_version_checkout.py" not in names
+    folded = version_source.casefold()
+    assert "pyproject" not in folded
+    assert "nuitka" not in folded
 
 
 def _extract_sdist(archive: Path, destination: Path) -> Path:
@@ -167,76 +174,105 @@ def _assert_sdist_collects_library_tests(unpacked: Path) -> None:
         assert f"tests/{module_name}::" not in collected
 
 
+def _checkout_module_file(package_dir: Path) -> Path:
+    """Create a stand-in checkout module and return its path."""
+    package_dir.mkdir(parents=True, exist_ok=True)
+    module_file = package_dir / "_version_checkout.py"
+    module_file.write_text("", encoding="utf-8")
+    return module_file
+
+
 class TestVersion:
-    """Tests for get_version and fallback parsing."""
+    """Tests for get_version and checkout parsing."""
 
     @pytest.fixture(autouse=True)
     def _ignore_baked_version(self, mocker: MockerFixture) -> None:
-        """Keep fallback tests on metadata and pyproject.toml."""
+        """Keep checkout tests on metadata and pyproject.toml."""
         mocker.patch("blinter._version._BAKED_VERSION", None)
 
-    def test_get_version_uses_installed_metadata_without_pyproject(
+    def test_get_version_uses_installed_metadata_without_checkout(
         self, mocker: MockerFixture
     ) -> None:
-        """Test installed metadata is used when pyproject.toml is not present."""
-        mocker.patch("blinter._version._source_checkout_pyproject", return_value=None)
+        """Installed metadata is used when the checkout module is absent."""
+        mocker.patch("blinter._version._version_from_checkout", None)
         try:
             installed = version("Blinter")
         except PackageNotFoundError:
             pytest.skip("Blinter is not installed")
         assert get_version() == installed
 
-    def test_pyproject_path_points_at_repo_root(self) -> None:
-        """Test pyproject path resolves beside the repository root."""
-        assert _pyproject_path().name == "pyproject.toml"
-        assert _pyproject_path().is_file()
-
-    def test_fallback_reads_pyproject(self, mocker: MockerFixture) -> None:
-        """Test fallback parses pyproject.toml when metadata is missing."""
+    def test_missing_checkout_and_metadata_are_unknown(
+        self, mocker: MockerFixture
+    ) -> None:
+        """A missing checkout module and missing metadata yield unknown."""
         mocker.patch(
             "blinter._version.version",
             side_effect=PackageNotFoundError("Blinter"),
         )
-        mocker.patch("blinter._version._source_checkout_pyproject", return_value=None)
-        version_value = get_version()
-        assert version_value == "unknown"
+        mocker.patch("blinter._version._version_from_checkout", None)
+        assert get_version() == "unknown"
 
     def test_get_version_reads_pyproject_in_source_tree(self) -> None:
-        """Test source checkouts resolve version from pyproject.toml."""
-
+        """Source checkouts resolve version from pyproject.toml."""
         assert get_version() == get_project_version()
 
-    def test_fallback_unknown_when_pyproject_missing(
+    def test_checkout_version_reads_src_pyproject(
         self, mocker: MockerFixture, tmp_path: Path
     ) -> None:
-        """Test fallback returns unknown when pyproject.toml is absent."""
-        missing = tmp_path / "missing.toml"
-        mocker.patch("blinter._version._pyproject_path", return_value=missing)
-        assert _fallback_version() == "unknown"
+        """A src checkout with a Blinter project returns its version assignment."""
+        module_file = _checkout_module_file(tmp_path / "src" / "blinter")
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname = "Blinter"\nversion = "9.9.9"\n',
+            encoding="utf-8",
+        )
+        mocker.patch("blinter._version_checkout.__file__", str(module_file))
+        assert version_from_checkout() == "9.9.9"
 
-    def test_fallback_unknown_without_version_key(
+    def test_checkout_version_missing_pyproject(
         self, mocker: MockerFixture, tmp_path: Path
     ) -> None:
-        """Test fallback returns unknown when pyproject has no version field."""
-        pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text("[project]\nname = 'x'\n", encoding="utf-8")
-        mocker.patch("blinter._version._pyproject_path", return_value=pyproject)
-        assert _fallback_version() == "unknown"
+        """A src checkout with no pyproject.toml has no checkout version."""
+        module_file = _checkout_module_file(tmp_path / "src" / "blinter")
+        mocker.patch("blinter._version_checkout.__file__", str(module_file))
+        assert version_from_checkout() is None
+
+    def test_checkout_version_missing_version_key(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        """A Blinter checkout with no version assignment has no checkout version."""
+        module_file = _checkout_module_file(tmp_path / "src" / "blinter")
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname = "Blinter"\n',
+            encoding="utf-8",
+        )
+        mocker.patch("blinter._version_checkout.__file__", str(module_file))
+        assert version_from_checkout() is None
+
+    def test_checkout_version_empty_assignment(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        """An empty version assignment is not a checkout version."""
+        module_file = _checkout_module_file(tmp_path / "src" / "blinter")
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname = "Blinter"\nversion = ""\n',
+            encoding="utf-8",
+        )
+        mocker.patch("blinter._version_checkout.__file__", str(module_file))
+        assert version_from_checkout() is None
 
     def test_get_version_prefers_baked_build_version(
-        self, mocker: MockerFixture, tmp_path: Path
+        self, mocker: MockerFixture
     ) -> None:
-        """Generated build versions win without reading pyproject.toml."""
+        """A generated build version wins without calling checkout lookup."""
         mocker.patch("blinter._version._BAKED_VERSION", "9.9.9")
         mocker.patch(
-            "blinter._version._pyproject_path",
-            return_value=tmp_path / "missing.toml",
+            "blinter._version._version_from_checkout",
+            side_effect=AssertionError("checkout lookup should not run"),
         )
         assert get_version() == "9.9.9"
 
     def test_empty_baked_version_uses_pyproject(self, mocker: MockerFixture) -> None:
-        """An empty generated version falls through to pyproject.toml."""
-
+        """An empty generated version falls through to the checkout version."""
         mocker.patch("blinter._version._BAKED_VERSION", "")
         assert get_version() == get_project_version()
 
@@ -244,16 +280,13 @@ class TestVersion:
         self, mocker: MockerFixture, tmp_path: Path
     ) -> None:
         """A pyproject.toml outside a src/ Blinter checkout does not win."""
-        package_dir = tmp_path / "vendor" / "blinter"
-        package_dir.mkdir(parents=True)
-        module_file = package_dir / "_version.py"
-        module_file.write_text("", encoding="utf-8")
+        module_file = _checkout_module_file(tmp_path / "vendor" / "blinter")
         stray = tmp_path / "pyproject.toml"
         stray.write_text(
             '[project]\nname = "Other"\nversion = "9.9.9"\n',
             encoding="utf-8",
         )
-        mocker.patch("blinter._version.__file__", str(module_file))
+        mocker.patch("blinter._version_checkout.__file__", str(module_file))
         mocker.patch("blinter._version.version", return_value="1.2.3")
         assert get_version() == "1.2.3"
 
@@ -261,21 +294,18 @@ class TestVersion:
         self, mocker: MockerFixture, tmp_path: Path
     ) -> None:
         """A src/ layout whose project name is not Blinter uses metadata."""
-        package_dir = tmp_path / "src" / "blinter"
-        package_dir.mkdir(parents=True)
-        module_file = package_dir / "_version.py"
-        module_file.write_text("", encoding="utf-8")
+        module_file = _checkout_module_file(tmp_path / "src" / "blinter")
         (tmp_path / "pyproject.toml").write_text(
             '[project]\nname = "Other"\nversion = "9.9.9"\n',
             encoding="utf-8",
         )
-        mocker.patch("blinter._version.__file__", str(module_file))
+        mocker.patch("blinter._version_checkout.__file__", str(module_file))
         mocker.patch("blinter._version.version", return_value="1.2.3")
         assert get_version() == "1.2.3"
 
     def test_readme_rule_count_matches_registry(self) -> None:
         """README should reference the live RULE_COUNT from the registry."""
-        readme = (_pyproject_path().parent / "README.md").read_text(encoding="utf-8")
+        readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
         assert "RULE_COUNT" in readme
         assert re.search(
             rf"\*\*{RULE_COUNT}\*\* rules",
@@ -314,6 +344,8 @@ class TestUvSupport:
         backend_object: object = uv_object.get("build-backend")
         assert isinstance(backend_object, dict)
         source_include: object = backend_object.get("source-include")
+        wheel_exclude: object = backend_object.get("wheel-exclude")
+        assert wheel_exclude == ["_build_version.pyi", "_version_checkout.py"]
         assert source_include == [
             ".coveragerc",
             "pytest.ini",

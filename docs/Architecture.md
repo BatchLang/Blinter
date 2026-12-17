@@ -79,7 +79,8 @@ flowchart BT
 - `lint_batch_file`, `read_file_with_encoding`, `find_batch_files`
 - `load_config`, `create_default_config_file`, `main`
 - `BlinterConfig`, `LintIssue`, `Rule`, `RuleSeverity`
-- `__version__`, `__author__`, `__license__` — the Nuitka exe takes `__version__` from `src/blinter/_build_version.py`, generated at build time from `[project].version`. A source checkout reads `[project].version` from the src-layout `pyproject.toml`, then installed package metadata (`importlib.metadata`). When neither is available, `get_version` returns `unknown`.
+- `__version__`, `__author__`, `__license__` — `get_version` checks three places in order. The executable uses `VERSION` from `src/blinter/_build_version.py`, generated at build time from `[project].version` and removed after the compile.
+  A source checkout reads `[project].version` through `src/blinter/_version_checkout.py`, which is excluded from the wheel and omitted from the executable. An installed copy uses `importlib.metadata`. Otherwise `get_version` returns `unknown`.
 
 **Internal / extension imports** (import from subpackages):
 

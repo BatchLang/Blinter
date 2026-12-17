@@ -70,6 +70,8 @@ NOFOLLOW_IMPORT_TO: tuple[str, ...] = (
     "_decimal",
     "select",
     "selectors",
+    # Source-checkout version parsing. The executable reads the generated constant.
+    "blinter._version_checkout",
 )
 NATIVE_EXTENSION_SUFFIXES: frozenset[str] = frozenset({".pyd", ".so", ".dll", ".dylib"})
 CHARSET_NORMALIZER_MODULE_NAMES: tuple[str, ...] = (
