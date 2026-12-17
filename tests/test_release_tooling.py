@@ -579,7 +579,11 @@ class TestInstallNuitkaVenv:
     def test_main_runs_uv_with_uv_python(
         self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
     ) -> None:
-        """CI's UV_PYTHON is the only interpreter passed to uv venv."""
+        """CI's UV_PYTHON is the only interpreter passed to uv venv.
+
+        The pins install from requirements-exe.txt, with charset-normalizer
+        built from source.
+        """
         monkeypatch.setenv("UV_PYTHON", "3.15")
         completed: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(
             args=(), returncode=0
@@ -589,13 +593,24 @@ class TestInstallNuitkaVenv:
             return_value=completed,
         )
         assert install_nuitka_venv_main() == 0
-        assert run.call_count == 4
+        assert run.call_count == 3
         assert run.call_args_list[0].args[0] == (
             "uv",
             "venv",
             "venv",
             "--python",
             "3.15",
+        )
+        assert run.call_args_list[1].args[0] == (
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "venv",
+            "--no-binary",
+            "charset-normalizer",
+            "-r",
+            "requirements-exe.txt",
         )
         for call in run.call_args_list:
             assert call.kwargs["cwd"] == _ROOT

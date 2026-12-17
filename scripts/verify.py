@@ -463,8 +463,6 @@ def _quality_steps(*, fix: bool, uv_executable: str, root: Path) -> tuple[Step, 
                 _python_m(
                     "pip_audit",
                     "-r",
-                    "requirements.txt",
-                    "-r",
                     "requirements-dev.txt",
                     "-r",
                     "requirements-exe.txt",

@@ -1,2 +1,7 @@
-setuptools==84.2.1
+# Pinned Nuitka build environment. The installer passes
+# --no-binary charset-normalizer so the standalone executable compiles the
+# pure-Python package. The range accepted by ordinary installs is in
+# pyproject.toml.
+charset-normalizer==3.5.3
 nuitka==4.4.3
+setuptools==84.2.1

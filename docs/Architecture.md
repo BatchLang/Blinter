@@ -192,7 +192,7 @@ Those binaries are not Developer ID signed or notarized.
 Nuitka's ad-hoc signature is enough to launch on Apple Silicon; a browser download can still be blocked by Gatekeeper until quarantine is cleared.
 There is no universal macOS binary.
 
-The exe venv installs `charset-normalizer` with `--no-binary` so Nuitka compiles the pure-Python package into the binary.
+The exe venv installs the pins in [`requirements-exe.txt`](../requirements-exe.txt) with `--no-binary charset-normalizer` so Nuitka compiles the pure-Python package into the binary.
 Charset detection's binary search is the pure-Python `bisect` module, which Nuitka compiles into the binary.
 CPython still ships native extensions (`python314.dll`, `unicodedata.pyd`, and similar).
 The bootstrap extracts them to `{CACHE_DIR}/{COMPANY}/{PRODUCT}/{VERSION}` (`%LOCALAPPDATA%\BatchLang\Blinter\<version>\` on Windows, `~/.cache/BatchLang/Blinter/<version>` on Linux, and `~/Library/Caches/BatchLang/Blinter/<version>` on macOS) and loads them from disk.

@@ -38,18 +38,16 @@ def _commands(python_version: str) -> tuple[tuple[str, ...], ...]:
     """Return the uv commands that create ./venv and install into it."""
     return (
         ("uv", "venv", "venv", "--python", python_version),
-        ("uv", "pip", "install", "--python", "venv", "-r", "requirements-exe.txt"),
         (
             "uv",
             "pip",
             "install",
             "--python",
             "venv",
-            "--upgrade",
-            "-r",
-            "requirements.txt",
             "--no-binary",
             "charset-normalizer",
+            "-r",
+            "requirements-exe.txt",
         ),
         ("uv", "pip", "install", "--python", "venv", "-e", "."),
     )

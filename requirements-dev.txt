@@ -1,7 +1,4 @@
-# Main Requirements
--r requirements.txt
-
-# Executable Requirements
+# Executable build environment, including the pinned runtime dependency
 -r requirements-exe.txt
 
 # Core Testing Packages
