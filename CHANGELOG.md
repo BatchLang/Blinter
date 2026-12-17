@@ -6,6 +6,7 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ### Changed
 
+- The Nuitka onefile nofollows unused `bz2`, `lzma`, `zstd`, `hashlib`, `decimal`, and `select` so those extensions and `libcrypto` are not unpacked at runtime
 - Pinned batch-spec to v0.72.12. Compare-ops are words, so `if 1equ 1` is a syntax error and `if 1 equ 1` stays a comparison. Redirection is parsed after percent expansion and before delayed expansion. `CLS` and `VER` ignore extra words and reject a slash switch. `for /f 'tokens=1'` is a syntax error
 - The Nuitka pins, including charset-normalizer, live in `requirements-exe.txt`
 

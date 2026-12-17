@@ -197,7 +197,7 @@ Charset detection's binary search is the pure-Python `bisect` module, which Nuit
 CPython still ships native extensions (`python314.dll`, `unicodedata.pyd`, and similar).
 The bootstrap extracts them to `{CACHE_DIR}/{COMPANY}/{PRODUCT}/{VERSION}` (`%LOCALAPPDATA%\BatchLang\Blinter\<version>\` on Windows, `~/.cache/BatchLang/Blinter/<version>` on Linux, and `~/Library/Caches/BatchLang/Blinter/<version>` on macOS) and loads them from disk.
 `--file-version` and `--product-version` are passed on every OS so `{VERSION}` is set.
-The build nofollows unused `ssl`/`socket`/`wmi` modules to keep that payload smaller.
+The build nofollows unused `ssl`, `socket`, and `wmi` modules, plus optional `bz2`, `lzma`, `zstd`, `hashlib`, `decimal`, and `select`, so those extensions and `libcrypto` stay out of the payload.
 The executable is unsigned, so some antivirus ML engines may still flag the extract-then-load pattern.
 
 The build enables LTO, bundles the MSVC runtime DLLs on Windows with `--include-windows-runtime-dlls=yes`, uses `--onefile-cache-mode=cached` for faster relaunch and a stable path for Windows Firewall, and does **not** use UPX. The release publishes:

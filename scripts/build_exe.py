@@ -54,6 +54,22 @@ NOFOLLOW_IMPORT_TO: tuple[str, ...] = (
     "_socket",
     "wmi",
     "_wmi",
+    # zipfile and shutil catch ImportError for optional bz2, lzma, and zstd.
+    # hashlib is only random.seed()'s string and bytes fallback. _pylong
+    # imports decimal for huge integers. os.popen imports select through
+    # subprocess, and Blinter does not call popen.
+    "bz2",
+    "_bz2",
+    "lzma",
+    "_lzma",
+    "compression",
+    "_zstd",
+    "hashlib",
+    "_hashlib",
+    "decimal",
+    "_decimal",
+    "select",
+    "selectors",
 )
 NATIVE_EXTENSION_SUFFIXES: frozenset[str] = frozenset({".pyd", ".so", ".dll", ".dylib"})
 CHARSET_NORMALIZER_MODULE_NAMES: tuple[str, ...] = (
