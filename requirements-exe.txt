@@ -3,5 +3,5 @@
 # pure-Python package. The range accepted by ordinary installs is in
 # pyproject.toml.
 charset-normalizer==3.5.3
-nuitka==4.4.3
+nuitka==4.4.4
 setuptools==84.2.1
