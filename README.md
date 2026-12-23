@@ -78,34 +78,21 @@ uvx blinter
 
 If you prefer a standalone executable over pip or uv, use the one-line installer for your system.
 
-**Windows (Command Prompt):**
-
-Run this from `cmd.exe`. PowerShell 5.1 aliases `curl` to `Invoke-WebRequest` and does not accept `&&`.
+Windows (Command Prompt):
 
 ```cmd
-curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd && set "SCRIPT=%CD%\install_blinter.cmd" && set "BACK=%CD%" && call "%SCRIPT%"
-set ERR=%errorlevel%
-del "%SCRIPT%"
-cd /d "%BACK%"
-cmd /c exit %ERR%
-```
-
-PowerShell:
-
-```powershell
-curl.exe -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd; cmd /v:on /c "call `"$pwd\install_blinter.cmd`" & set ERR=!errorlevel! & del `"$pwd\install_blinter.cmd`" & exit /b !ERR!"
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd && (call install_blinter.cmd || cd .) && del install_blinter.cmd
 ```
 
 This installs the latest `blinter.exe` for your PC's architecture to `%LOCALAPPDATA%\Programs\Blinter\bin` and adds it to your user `PATH`. Run the installer again to update. It does not update on its own.
-To choose the build yourself, add `x64` or `arm64` after `call "%SCRIPT%"` (Command Prompt) or inside the `call` in the PowerShell line.
+To choose the build yourself, add `x64` or `arm64` after `call install_blinter.cmd`.
 `arm64` is refused on a PC that is not ARM64.
-On ARM64, `x64` still installs and runs through emulation, but `arm64` is the native build and the default.
-The Command Prompt where you ran the installer can use `blinter` immediately. Restart other terminals, PowerShell, and your IDE. An elevated Command Prompt is refused; run the installer as a normal user.
+On ARM64, `x64` still installs and runs through emulation, but `arm64` is the native build and the default. An elevated Command Prompt is refused; run the installer as a normal user.
 
 **Linux and macOS (bash):**
 
 ```bash
-curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.sh -o install_blinter.sh && bash install_blinter.sh; status=$?; rm -f install_blinter.sh; (exit $status)
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.sh -o install_blinter.sh && bash install_blinter.sh; rm -f install_blinter.sh
 ```
 
 The installer picks the build that matches your machine.
