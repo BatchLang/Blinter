@@ -78,7 +78,7 @@ uvx blinter
 
 If you prefer a standalone executable over pip or uv, use the one-line installer for your system.
 
-Windows (Command Prompt):
+**Windows (Command Prompt)**:
 
 ```cmd
 curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd && (call install_blinter.cmd || cd .) && del install_blinter.cmd
