@@ -553,3 +553,48 @@ def test_current_install_updates_the_session_path(tmp_path: Path) -> None:
     assert str(install_bin).casefold() in path_lines[-1].casefold()
     assert "FLAG_AFTER=[]" in output, output
     assert "SELF_AFTER=[]" in output, output
+
+
+_README_INSTALLER_SCRIPTS = (
+    "install_blinter.cmd",
+    "uninstall_blinter.cmd",
+    "install_blinter.sh",
+    "uninstall_blinter.sh",
+)
+
+
+def _curl_one_liners(text: str, script_name: str) -> list[str]:
+    """Return README-style curl lines that download one installer script."""
+    needle = f"scripts/{script_name}"
+    return [
+        line
+        for line in text.splitlines()
+        if line.startswith("curl ") and needle in line
+    ]
+
+
+def test_readme_installer_one_liners_are_single_lines_and_match_docs7() -> None:
+    """Each documented install and uninstall command is one line and matches Docs7."""
+    readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    docs7_path = _REPO_ROOT / "docs7" / "installation.mdx"
+    if not docs7_path.is_file():
+        pytest.skip("docs7 is part of the git checkout")
+    docs7 = docs7_path.read_text(encoding="utf-8")
+    for script_name in _README_INSTALLER_SCRIPTS:
+        readme_lines = _curl_one_liners(readme, script_name)
+        docs_lines = _curl_one_liners(docs7, script_name)
+        assert readme_lines == docs_lines, script_name
+        assert len(readme_lines) == 1, script_name
+        command = readme_lines[0]
+        assert "\n" not in command
+        if script_name.endswith(".cmd"):
+            stem = script_name.removesuffix(".cmd")
+            assert f"call {script_name} && del {script_name}" in command
+            assert f"call {stem}" in command
+        else:
+            assert f"bash {script_name}" in command
+            assert "status=$?" in command
+            assert f"rm -f {script_name}" in command
+            assert "(exit $status)" in command
+    assert 'set "SCRIPT=%CD%' not in readme
+    assert 'set "SCRIPT=%CD%' not in docs7

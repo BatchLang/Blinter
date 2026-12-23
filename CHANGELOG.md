@@ -6,6 +6,7 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ### Changed
 
+- The Windows and Unix standalone install and uninstall commands in the README are single pasteable lines. The Windows scripts return to the directory that started them, so `del` removes the downloaded script. A failed Unix install keeps the installer's exit code. An LF-only Windows installer no longer deletes the other files in the folder it was started from
 - The installed package and the standalone executable resolve the version without the source-checkout parser. That parser lives in `_version_checkout.py`, which is excluded from the wheel and left out of the executable. A source checkout still reads `[project].version` from `pyproject.toml`
 - The Nuitka onefile nofollows unused `bz2`, `lzma`, `zstd`, `hashlib`, `decimal`, and `select` so those extensions and `libcrypto` are not unpacked at runtime
 - Pinned batch-spec to v0.72.12. Compare-ops are words, so `if 1equ 1` is a syntax error and `if 1 equ 1` stays a comparison. Redirection is parsed after percent expansion and before delayed expansion. `CLS` and `VER` ignore extra words and reject a slash switch. `for /f 'tokens=1'` is a syntax error

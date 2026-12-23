@@ -4,12 +4,12 @@
     Install and uninstall Blinter by running the real batch scripts.
 
 .DESCRIPTION
-    Used by Windows CI. Runs scripts/install_blinter.cmd and
-    scripts/uninstall_blinter.cmd, then repeats with Unix line endings and the
-    README call invocation. GitHub-hosted Windows runners
-    are elevated, and both scripts refuse an administrator token. RunLevel
-    Limited scheduled tasks stay elevated there, so an elevated caller starts
-    the scripts with runas /trustlevel:0x20000 (basic user, same account).
+    Used by Windows CI. Runs the README install and uninstall one-liners
+    against the checkout scripts, then repeats with Unix line endings.
+    GitHub-hosted Windows runners are elevated, and both scripts refuse an
+    administrator token. RunLevel Limited scheduled tasks stay elevated there,
+    so an elevated caller starts the scripts with
+    runas /trustlevel:0x20000 (basic user, same account).
 #>
 [CmdletBinding()]
 param(
@@ -176,22 +176,14 @@ function Invoke-BlinterBatch {
     if ($Arguments) {
         $call = '{0} {1}' -f $call, $Arguments
     }
-    if ($Mode -eq "readme") {
-        $body = @"
-@echo off
-$call > "$logPath" 2>&1
-set ERR=%ERRORLEVEL%
-exit /b %ERR%
-"@
-    } elseif ($Mode -eq "direct") {
-        $body = @"
+    if ($Mode -ne "direct") {
+        throw "Unknown installer invocation mode: $Mode"
+    }
+    $body = @"
 @echo off
 $call > "$logPath" 2>&1
 exit /b %ERRORLEVEL%
 "@
-    } else {
-        throw "Unknown installer invocation mode: $Mode"
-    }
 
     Initialize-BlinterLauncherFile -Destination $launcherPath -Body $body
     Write-InstallerTestLog "Running $ScriptPath mode=$Mode"
@@ -205,6 +197,148 @@ exit /b %ERRORLEVEL%
     return [PSCustomObject]@{
         ExitCode = $exitCode
         Log      = $log
+    }
+}
+
+function Get-BlinterReadmeOneLiner {
+    param([Parameter(Mandatory)][string]$ScriptFileName)
+
+    $readmePath = Join-Path $RepoRoot "README.md"
+    $needle = "scripts/$ScriptFileName"
+    $found = @(
+        [System.IO.File]::ReadAllLines($readmePath) |
+            Where-Object { $_.StartsWith("curl ") -and $_.Contains($needle) }
+    )
+    if ($found.Count -ne 1) {
+        throw "README.md must contain exactly one curl one-liner for $ScriptFileName."
+    }
+    return $found[0]
+}
+
+function Get-BlinterReadmeRemainder {
+    param(
+        [Parameter(Mandatory)][string]$OneLiner,
+        [Parameter(Mandatory)][string]$StartToken,
+        [string]$Arguments = ""
+    )
+
+    $index = $OneLiner.IndexOf($StartToken)
+    if ($index -lt 0) {
+        throw "README one-liner does not contain '$StartToken': $OneLiner"
+    }
+    $remainder = $OneLiner.Substring($index)
+    if ($Arguments) {
+        $remainder = $remainder.Replace($StartToken, "$StartToken $Arguments")
+    }
+    return $remainder
+}
+
+function Get-BlinterPathSegment {
+    param([Parameter(Mandatory)][string]$PathText)
+
+    return @(
+        $PathText.Trim() -split ";" |
+            Where-Object { $_ -ne "" }
+    )
+}
+
+function Assert-BlinterPathPreserved {
+    param(
+        [Parameter(Mandatory)][string]$BeforePath,
+        [Parameter(Mandatory)][string]$AfterPath
+    )
+
+    $before = Get-BlinterPathSegment -PathText $BeforePath
+    $after = Get-BlinterPathSegment -PathText $AfterPath
+    foreach ($segment in $before) {
+        $kept = $false
+        foreach ($candidate in $after) {
+            if ($candidate -eq $segment) {
+                $kept = $true
+                break
+            }
+        }
+        if (-not $kept) {
+            throw "PATH lost segment '$segment'."
+        }
+    }
+    $windowsApps = @(
+        $before | Where-Object { $_ -like "*\WindowsApps" -or $_ -like "*\WindowsApps\" }
+    )
+    foreach ($segment in $windowsApps) {
+        $kept = $false
+        foreach ($candidate in $after) {
+            if ($candidate -eq $segment) {
+                $kept = $true
+                break
+            }
+        }
+        if (-not $kept) {
+            throw "PATH lost WindowsApps segment '$segment'."
+        }
+    }
+}
+
+function Invoke-BlinterReadmeCommand {
+    param(
+        [Parameter(Mandatory)][string]$ScriptFileName,
+        [Parameter(Mandatory)][string]$StartToken,
+        [Parameter(Mandatory)][string]$WorkDir,
+        [Parameter(Mandatory)][string]$TempRoot,
+        [Parameter(Mandatory)][string]$Label,
+        [string]$Arguments = ""
+    )
+
+    $oneLiner = Get-BlinterReadmeOneLiner -ScriptFileName $ScriptFileName
+    $remainder = Get-BlinterReadmeRemainder -OneLiner $oneLiner -StartToken $StartToken -Arguments $Arguments
+    $logPath = Join-Path $TempRoot ($Label + ".log")
+    $launcherPath = Join-Path $TempRoot ($Label + ".cmd")
+    $cwdBeforePath = Join-Path $TempRoot ($Label + ".cwd-before")
+    $cwdAfterPath = Join-Path $TempRoot ($Label + ".cwd-after")
+    $pathBeforePath = Join-Path $TempRoot ($Label + ".path-before")
+    $pathAfterPath = Join-Path $TempRoot ($Label + ".path-after")
+    $downloadPath = Join-Path $WorkDir $ScriptFileName
+    $body = @"
+@echo off
+cd /d "$WorkDir"
+if errorlevel 1 exit /b 1
+> "$cwdBeforePath" echo %CD%
+> "$pathBeforePath" echo %PATH%
+($remainder) > "$logPath" 2>&1
+set "ERR=%ERRORLEVEL%"
+> "$cwdAfterPath" echo %CD%
+> "$pathAfterPath" echo %PATH%
+exit /b %ERR%
+"@
+    Initialize-BlinterLauncherFile -Destination $launcherPath -Body $body
+    Write-InstallerTestLog "Running README remainder '$remainder'"
+    $exitCode = Invoke-BlinterLauncher -LauncherPath $launcherPath
+    if (-not (Test-Path -LiteralPath $logPath)) {
+        throw "Installer log was not created: $logPath (exit $exitCode)"
+    }
+    foreach ($required in @($cwdBeforePath, $cwdAfterPath, $pathBeforePath, $pathAfterPath)) {
+        if (-not (Test-Path -LiteralPath $required)) {
+            throw "README launcher did not write $required (exit $exitCode)"
+        }
+    }
+    $logBytes = [System.IO.File]::ReadAllBytes($logPath)
+    $log = [System.Text.Encoding]::ASCII.GetString($logBytes)
+    $cwdBefore = ([System.IO.File]::ReadAllText($cwdBeforePath)).Trim()
+    $cwdAfter = ([System.IO.File]::ReadAllText($cwdAfterPath)).Trim()
+    $pathBefore = [System.IO.File]::ReadAllText($pathBeforePath)
+    $pathAfter = [System.IO.File]::ReadAllText($pathAfterPath)
+    if ($cwdAfter -ne $cwdBefore) {
+        throw "Working directory changed from '$cwdBefore' to '$cwdAfter'.`n$log"
+    }
+    if ($cwdAfter -ne $WorkDir) {
+        throw "Working directory '$cwdAfter' is not the README work folder '$WorkDir'.`n$log"
+    }
+    Assert-BlinterPathPreserved -BeforePath $pathBefore -AfterPath $pathAfter
+    Write-InstallerTestLog "Finished $Label exit=$exitCode"
+    return [PSCustomObject]@{
+        ExitCode     = $exitCode
+        Log          = $log
+        DownloadPath = $downloadPath
     }
 }
 
@@ -375,16 +509,26 @@ function Invoke-BlinterInstallScenario {
         [Parameter(Mandatory)][string]$Name,
         [Parameter(Mandatory)][string]$InstallScript,
         [Parameter(Mandatory)][string]$UninstallScript,
-        [Parameter(Mandatory)][string]$Mode,
+        [Parameter(Mandatory)][string]$WorkDir,
         [Parameter(Mandatory)][string]$TempRoot,
         [Parameter(Mandatory)][AllowEmptyString()][string]$Arguments,
         [Parameter(Mandatory)][string]$ExpectedArch
     )
 
-    Write-InstallerTestLog "Scenario $Name ($Mode) arguments='$Arguments' expecting $ExpectedArch"
-    $installed = Invoke-BlinterBatch -ScriptPath $InstallScript -Mode $Mode -TempRoot $TempRoot -Label "$Name-install" -Arguments $Arguments
+    Write-InstallerTestLog "Scenario $Name (readme) arguments='$Arguments' expecting $ExpectedArch"
+    Copy-Item -LiteralPath $InstallScript -Destination (Join-Path $WorkDir "install_blinter.cmd") -Force
+    $installed = Invoke-BlinterReadmeCommand `
+        -ScriptFileName "install_blinter.cmd" `
+        -StartToken "call install_blinter.cmd" `
+        -WorkDir $WorkDir `
+        -TempRoot $TempRoot `
+        -Label "$Name-install" `
+        -Arguments $Arguments
     if ($installed.ExitCode -ne 0) {
         throw "Install exited $($installed.ExitCode).`n$($installed.Log)"
+    }
+    if (Test-Path -LiteralPath $installed.DownloadPath) {
+        throw "README install left $($installed.DownloadPath) in place.`n$($installed.Log)"
     }
     Assert-BlinterLog -Log $installed.Log -Required @(
         "Selected build: $ExpectedArch",
@@ -395,20 +539,31 @@ function Invoke-BlinterInstallScenario {
     ) -Forbidden @(
         "Installation failed",
         "cannot find the batch label",
+        "The batch file cannot be found",
         "SHA256 digest mismatch",
         "does not exist. Provide the path"
     )
     Assert-BlinterInstalled
 
-    $removed = Invoke-BlinterBatch -ScriptPath $UninstallScript -Mode $Mode -TempRoot $TempRoot -Label "$Name-uninstall"
+    Copy-Item -LiteralPath $UninstallScript -Destination (Join-Path $WorkDir "uninstall_blinter.cmd") -Force
+    $removed = Invoke-BlinterReadmeCommand `
+        -ScriptFileName "uninstall_blinter.cmd" `
+        -StartToken "call uninstall_blinter.cmd" `
+        -WorkDir $WorkDir `
+        -TempRoot $TempRoot `
+        -Label "$Name-uninstall"
     if ($removed.ExitCode -ne 0) {
         throw "Uninstall exited $($removed.ExitCode).`n$($removed.Log)"
+    }
+    if (Test-Path -LiteralPath $removed.DownloadPath) {
+        throw "README uninstall left $($removed.DownloadPath) in place.`n$($removed.Log)"
     }
     Assert-BlinterLog -Log $removed.Log -Required @(
         "SUCCESS: Blinter uninstalled successfully"
     ) -Forbidden @(
         "Uninstallation failed",
         "cannot find the batch label",
+        "The batch file cannot be found",
         "completed with warnings",
         "Nothing to uninstall"
     )
@@ -477,26 +632,40 @@ try {
             -Arguments "arm64" `
             -RequiredPattern "cannot be installed on this PC"
     }
+    $readmeDir = Join-Path $tempRoot "readme work"
+    New-Item -ItemType Directory -Path $readmeDir | Out-Null
+    if ($callerElevated) {
+        ConvertTo-BlinterMediumIntegrity -Path $readmeDir
+    }
+    if ($readmeDir.TrimEnd("\") -eq $env:SystemDrive) {
+        throw "README work directory must not be the system drive root: $readmeDir"
+    }
+    if ($readmeDir -notmatch " ") {
+        throw "README work directory must contain a space: $readmeDir"
+    }
     Invoke-BlinterInstallScenario `
         -Name "repository" `
         -InstallScript $installScript `
         -UninstallScript $uninstallScript `
-        -Mode "direct" `
+        -WorkDir $readmeDir `
         -TempRoot $tempRoot `
         -Arguments "" `
         -ExpectedArch $nativeBuild
 
-    $lfDir = Join-Path $tempRoot "lf"
+    $lfDir = Join-Path $tempRoot "lf work"
     New-Item -ItemType Directory -Path $lfDir | Out-Null
-    $lfInstall = Join-Path $lfDir "install_blinter.cmd"
-    $lfUninstall = Join-Path $lfDir "uninstall_blinter.cmd"
+    if ($callerElevated) {
+        ConvertTo-BlinterMediumIntegrity -Path $lfDir
+    }
+    $lfInstall = Join-Path $tempRoot "lf-install_blinter.cmd"
+    $lfUninstall = Join-Path $tempRoot "lf-uninstall_blinter.cmd"
     ConvertTo-BlinterLfScript -Source $installScript -Destination $lfInstall
     ConvertTo-BlinterLfScript -Source $uninstallScript -Destination $lfUninstall
     Invoke-BlinterInstallScenario `
         -Name "github-raw-lf" `
         -InstallScript $lfInstall `
         -UninstallScript $lfUninstall `
-        -Mode "readme" `
+        -WorkDir $lfDir `
         -TempRoot $tempRoot `
         -Arguments "x64" `
         -ExpectedArch "x64"

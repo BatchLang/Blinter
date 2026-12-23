@@ -2,6 +2,8 @@
 REM cmd.exe stops finding labels in an LF-only script after about 12KB.
 REM Rewrite this file with CRLF and run that copy. This prefix has no SETLOCAL,
 REM so the copy can return PATH to the caller.
+REM Keep the caller's directory. The installer switches to the system drive.
+if not defined BLINTER_CRLF_REEXEC set "BLINTER_CALLER_DIR=%CD%"
 if defined BLINTER_CRLF_REEXEC goto :blinter_crlf_ready
 set "BLINTER_SELF=%~f0"
 set "BLINTER_CRLF_COPY=%TEMP%\blinter_crlf_%RANDOM%_%RANDOM%.cmd"
@@ -30,15 +32,23 @@ goto :blinter_crlf_ready
 REM Run the CRLF copy. Its own export updates PATH, then return its exit code.
 :blinter_crlf_reexec
 set "BLINTER_CRLF_REEXEC=1"
+REM The copy clears BLINTER_CRLF_COPY before it returns. del with an empty name
+REM is treated as del *, which can delete this script and the rest of the folder.
+set "BLINTER_CRLF_DELETE=%BLINTER_CRLF_COPY%"
 REM LINT:IGNORE W033
 call "%BLINTER_CRLF_COPY%" %*
 set "BLINTER_REEXEC_EXIT=%errorlevel%"
-del /F /Q "%BLINTER_CRLF_COPY%" >nul 2>&1
+if defined BLINTER_CRLF_DELETE del /F /Q "%BLINTER_CRLF_DELETE%" >nul 2>&1
 if errorlevel 1 set "BLINTER_REEXEC_EXIT=%BLINTER_REEXEC_EXIT%"
+set "BLINTER_CRLF_DELETE="
 set "BLINTER_CRLF_REEXEC="
 set "BLINTER_SELF="
 set "BLINTER_CRLF_COPY="
 set "BLINTER_CRLF_PS="
+REM The prefix runs from the original file, which may still be LF-only, so this
+REM restore cannot call a label that sits past the 12KB label-lookup limit.
+if defined BLINTER_CALLER_DIR cd /d "%BLINTER_CALLER_DIR%" >nul 2>&1
+set "BLINTER_CALLER_DIR="
 exit /b %BLINTER_REEXEC_EXIT%
 
 REM Stop when the line-ending rewrite fails.
@@ -48,6 +58,8 @@ set "BLINTER_CRLF_REEXEC="
 set "BLINTER_SELF="
 set "BLINTER_CRLF_COPY="
 set "BLINTER_CRLF_PS="
+if defined BLINTER_CALLER_DIR cd /d "%BLINTER_CALLER_DIR%" >nul 2>&1
+set "BLINTER_CALLER_DIR="
 exit /b 1
 
 REM Line endings are safe for label lookup.
@@ -874,8 +886,10 @@ echo.
 echo For help, visit: https://github.com/BatchLang/Blinter/issues
 echo.
 timeout /t 5 /nobreak
+call :restore_caller_dir
 endlocal & set "BLINTER_CRLF_REEXEC=" & set "BLINTER_SELF=" ^
- & set "BLINTER_CRLF_COPY=" & set "BLINTER_CRLF_PS=" & exit /b 1
+ & set "BLINTER_CRLF_COPY=" & set "BLINTER_CRLF_PS=" ^
+ & set "BLINTER_CALLER_DIR=" & exit /b 1
 
 REM Return PATH when this run appended the install folder. Otherwise restore it.
 :export_path
@@ -886,10 +900,19 @@ REM LINT:IGNORE W033
 call "%BLINTER_PATH_CMD%"
 del /F /Q "%BLINTER_PATH_CMD%" >nul 2>&1
 if errorlevel 1 set "BLINTER_END_EXIT=%BLINTER_END_EXIT%"
+call :restore_caller_dir
 endlocal & endlocal & set "PATH=%PATH%" & set "BLINTER_CRLF_REEXEC=" & set "BLINTER_SELF=" ^
- & set "BLINTER_CRLF_COPY=" & set "BLINTER_CRLF_PS=" & exit /b %BLINTER_END_EXIT%
+ & set "BLINTER_CRLF_COPY=" & set "BLINTER_CRLF_PS=" ^
+ & set "BLINTER_CALLER_DIR=" & exit /b %BLINTER_END_EXIT%
 
 :export_plain
+call :restore_caller_dir
 endlocal & set "BLINTER_CRLF_REEXEC=" & set "BLINTER_SELF=" ^
- & set "BLINTER_CRLF_COPY=" & set "BLINTER_CRLF_PS=" & exit /b %BLINTER_END_EXIT%
+ & set "BLINTER_CRLF_COPY=" & set "BLINTER_CRLF_PS=" ^
+ & set "BLINTER_CALLER_DIR=" & exit /b %BLINTER_END_EXIT%
+
+REM Put the caller back in the directory that started this script.
+:restore_caller_dir
+if defined BLINTER_CALLER_DIR cd /d "%BLINTER_CALLER_DIR%" >nul 2>&1
+exit /b 0
 

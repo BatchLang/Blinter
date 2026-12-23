@@ -37,22 +37,14 @@ The one-line installer downloads the latest build for your machine, checks its S
 Run this from `cmd.exe`. PowerShell 5.1 aliases `curl` to `Invoke-WebRequest` and does not accept `&&`.
 
 ```cmd
-curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd && set "SCRIPT=%CD%\install_blinter.cmd" && set "BACK=%CD%" && call "%SCRIPT%"
-set ERR=%errorlevel%
-del "%SCRIPT%"
-cd /d "%BACK%"
-cmd /c exit %ERR%
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd && call install_blinter.cmd && del install_blinter.cmd
 ```
 
-PowerShell:
-
-```powershell
-curl.exe -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/install_blinter.cmd -o install_blinter.cmd; cmd /v:on /c "call `"$pwd\install_blinter.cmd`" & set ERR=!errorlevel! & del `"$pwd\install_blinter.cmd`" & exit /b !ERR!"
-```
+PowerShell users should run that Command Prompt line from `cmd.exe`. A `cmd /c` launch cannot give the PowerShell session the new `PATH`; reopen the terminal afterwards.
 
 This installs `blinter.exe` for your PC's architecture to `%LOCALAPPDATA%\Programs\Blinter\bin` and adds it to your user `PATH`. The Command Prompt where you ran the installer can use `blinter` immediately. Restart other terminals, PowerShell, and your IDE. An elevated Command Prompt is refused; run the installer as a normal user.
 
-To choose the build yourself, add `x64` or `arm64` after `call "%SCRIPT%"` (Command Prompt) or inside the `call` in the PowerShell line. `arm64` is refused on a PC that is not ARM64. On ARM64, `x64` still installs and runs through emulation, but `arm64` is the native build and the default.
+To choose the build yourself, add `x64` or `arm64` after `call install_blinter.cmd`. `arm64` is refused on a PC that is not ARM64. On ARM64, `x64` still installs and runs through emulation, but `arm64` is the native build and the default.
 
 ### Linux and macOS
 
@@ -79,11 +71,7 @@ Some antivirus software may flag the standalone executable as a false positive. 
 **Standalone executable on Windows.** This removes whichever build is installed, x64 or ARM64:
 
 ```cmd
-curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/uninstall_blinter.cmd -o uninstall_blinter.cmd && set "SCRIPT=%CD%\uninstall_blinter.cmd" && set "BACK=%CD%" && call "%SCRIPT%"
-set ERR=%errorlevel%
-del "%SCRIPT%"
-cd /d "%BACK%"
-cmd /c exit %ERR%
+curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/uninstall_blinter.cmd -o uninstall_blinter.cmd && call uninstall_blinter.cmd && del uninstall_blinter.cmd
 ```
 
 **Standalone executable on Linux and macOS.** This removes the install and the Blinter block from your shell startup files, leaving every other line unchanged:

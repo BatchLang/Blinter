@@ -1,5 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
+REM Keep the caller's directory. The uninstaller switches to the system drive.
+if not defined BLINTER_CALLER_DIR set "BLINTER_CALLER_DIR=%CD%"
 REM cmd.exe stops finding labels in an LF-only script after about 12KB.
 REM Rewrite this file with CRLF and run that copy.
 if defined BLINTER_CRLF_REEXEC goto :blinter_crlf_ready
@@ -32,13 +34,17 @@ REM Run the CRLF copy and return its exit code.
 :blinter_crlf_reexec
 cmd /c call "%BLINTER_CRLF_COPY%"
 set "BLINTER_REEXEC_EXIT=!errorlevel!"
-del /F /Q "%BLINTER_CRLF_COPY%" >nul 2>&1
+if defined BLINTER_CRLF_COPY del /F /Q "%BLINTER_CRLF_COPY%" >nul 2>&1
 if errorlevel 1 set "BLINTER_REEXEC_EXIT=!BLINTER_REEXEC_EXIT!"
+REM The prefix runs from the original file, which may still be LF-only, so this
+REM restore cannot call a label that sits past the 12KB label-lookup limit.
+if defined BLINTER_CALLER_DIR cd /d "%BLINTER_CALLER_DIR%" >nul 2>&1
 exit /b !BLINTER_REEXEC_EXIT!
 
 REM Stop when the line-ending rewrite fails.
 :blinter_crlf_failed
 echo ERROR: Could not normalize the script line endings.
+if defined BLINTER_CALLER_DIR cd /d "%BLINTER_CALLER_DIR%" >nul 2>&1
 exit /b 1
 
 REM Line endings are safe for label lookup.
@@ -380,11 +386,16 @@ echo + Uninstallation failed. Please review the errors above. +
 echo +==========================================================+
 echo.
 timeout /t 5 /nobreak
-endlocal
-exit /b 1
+call :restore_caller_dir
+endlocal & exit /b 1
 
 REM Successful completion
 :end
-endlocal
+call :restore_caller_dir
+endlocal & exit /b 0
+
+REM Put the caller back in the directory that started this script.
+:restore_caller_dir
+if defined BLINTER_CALLER_DIR cd /d "%BLINTER_CALLER_DIR%" >nul 2>&1
 exit /b 0
 

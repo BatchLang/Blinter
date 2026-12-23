@@ -8,8 +8,10 @@
 # Runs the real scripts against the latest GitHub release, with a temporary
 # HOME so the real user's startup files and install are never touched. The
 # argument is the architecture the installer is expected to select, and it
-# defaults to the native one. The first scenario runs the installer with no
-# architecture so auto-detection is tested, and the second names it.
+# defaults to the native one. Success-path scenarios run the README one-liners
+# from a folder whose name contains spaces. The first of those runs the
+# installer with no architecture so auto-detection is tested, and the second
+# names it.
 # ============================================================================
 set -euo pipefail
 
@@ -18,6 +20,8 @@ readonly START_MARKER='# >>> blinter >>>'
 
 SCRIPTS_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly SCRIPTS_DIR
+REPO_ROOT=$(cd "${SCRIPTS_DIR}/.." && pwd)
+readonly REPO_ROOT
 WORK_DIR=""
 ARCH=""
 LAST_OUTPUT=""
@@ -57,6 +61,63 @@ run_script() {
     LAST_STATUS=0
     LAST_OUTPUT=$(/bin/bash "${script}" "$@" 2>&1) || LAST_STATUS=$?
     log "Finished ${script##*/} exit=${LAST_STATUS}"
+}
+
+readme_one_liner() {
+    local script_name=$1
+    local matches count
+    matches=$(grep -F -- "scripts/${script_name}" "${REPO_ROOT}/README.md" | grep '^curl ' || true)
+    count=$(printf '%s\n' "${matches}" | grep -c '^curl ' || true)
+    if [[ ${count} -ne 1 ]]; then
+        fail "README.md must contain exactly one curl one-liner for ${script_name}."
+    fi
+    printf '%s\n' "${matches}"
+}
+
+readme_remainder() {
+    local script_name=$1
+    local start_token=$2
+    local arguments=${3:-}
+    local line remainder
+    line=$(readme_one_liner "${script_name}")
+    case "${line}" in
+        *"${start_token}"*) ;;
+        *) fail "README one-liner does not contain '${start_token}': ${line}" ;;
+    esac
+    remainder=${line#*"${start_token}"}
+    remainder="${start_token}${remainder}"
+    if [[ -n ${arguments} ]]; then
+        remainder=${remainder/"${start_token}"/"${start_token} ${arguments}"}
+    fi
+    printf '%s\n' "${remainder}"
+}
+
+# Run the README command from bash onward in a spaced work directory.
+run_readme() {
+    local work_dir=$1
+    local script_name=$2
+    local start_token=$3
+    local arguments=${4:-}
+    local remainder cwd_before cwd_after
+    remainder=$(readme_remainder "${script_name}" "${start_token}" "${arguments}")
+    log "Running README remainder ${remainder}"
+    LAST_STATUS=0
+    cwd_before=$(cd -- "${work_dir}" && pwd)
+    LAST_OUTPUT=$(
+        cd -- "${work_dir}" || exit 1
+        set +e
+        /bin/bash -c "${remainder}"
+        status=$?
+        set -e
+        pwd >"${work_dir}/.cwd-after"
+        exit "${status}"
+    ) || LAST_STATUS=$?
+    log "Finished ${script_name} exit=${LAST_STATUS}"
+    cwd_after=$(cat -- "${work_dir}/.cwd-after")
+    [[ ${cwd_after} == "${cwd_before}" ]] || fail "Working directory changed from '${cwd_before}' to '${cwd_after}'."
+    if [[ ${LAST_STATUS} -eq 0 && -e ${work_dir}/${script_name} ]]; then
+        fail "README command left ${work_dir}/${script_name} in place."
+    fi
 }
 
 assert_status() {
@@ -127,11 +188,10 @@ assert_install_refused() {
 }
 
 run_scenario() {
-    local name=$1 script_dir=$2 install_args=${3:-}
+    local name=$1 work_dir=$2 install_args=${3:-}
     log "Scenario ${name} (install arguments: '${install_args}')"
-    # install_args is empty for auto-detection, so it is left unquoted on purpose.
-    # shellcheck disable=SC2086
-    run_script "${script_dir}/install_blinter.sh" ${install_args}
+    cp -- "${SCRIPTS_DIR}/install_blinter.sh" "${work_dir}/install_blinter.sh"
+    run_readme "${work_dir}" "install_blinter.sh" "bash install_blinter.sh" "${install_args}"
     assert_status 0
     assert_output_contains "Selected build: ${ARCH}"
     assert_output_contains "SUCCESS: Blinter"
@@ -139,13 +199,14 @@ run_scenario() {
     assert_output_lacks "No such file or directory"
     assert_installed
 
-    # shellcheck disable=SC2086
-    run_script "${script_dir}/install_blinter.sh" ${install_args}
+    cp -- "${SCRIPTS_DIR}/install_blinter.sh" "${work_dir}/install_blinter.sh"
+    run_readme "${work_dir}" "install_blinter.sh" "bash install_blinter.sh" "${install_args}"
     assert_status 0
     assert_output_contains "already installed and up to date"
     assert_installed
 
-    run_script "${script_dir}/uninstall_blinter.sh"
+    cp -- "${SCRIPTS_DIR}/uninstall_blinter.sh" "${work_dir}/uninstall_blinter.sh"
+    run_readme "${work_dir}" "uninstall_blinter.sh" "bash uninstall_blinter.sh"
     assert_status 0
     assert_output_contains "SUCCESS: Blinter uninstalled successfully"
     assert_output_lacks "completed with warnings"
@@ -184,13 +245,14 @@ main() {
     fi
 
     # No argument: the installer must pick the native build on its own.
-    run_scenario "repository" "${SCRIPTS_DIR}"
+    copy_dir="${WORK_DIR}/readme work"
+    mkdir -p -- "${copy_dir}"
+    run_scenario "repository" "${copy_dir}"
 
     # The README downloads the script next to the user's files, which may sit in a
     # folder whose name has spaces. This run names the architecture explicitly.
     copy_dir="${WORK_DIR}/copy with spaces"
     mkdir -p -- "${copy_dir}"
-    cp -- "${SCRIPTS_DIR}/install_blinter.sh" "${SCRIPTS_DIR}/uninstall_blinter.sh" "${copy_dir}/"
     run_scenario "downloaded-copy" "${copy_dir}" "${ARCH}"
 
     log "Installer and uninstaller passed"
