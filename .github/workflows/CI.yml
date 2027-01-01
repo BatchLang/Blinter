@@ -509,14 +509,10 @@ jobs:
   publish-winget:
     name: Submit to winget-pkgs
     # A release created with GITHUB_TOKEN cannot start a release-triggered
-    # workflow, so this job follows create-release directly. Set the repository
-    # variable WINGET_PUBLISH_ENABLED to true after the first manifest is
-    # merged; `wingetcreate update` needs an existing package. A failure here
+    # workflow, so this job follows create-release directly. A failure here
     # must not fail the release, and nothing depends on this job.
     needs: [check-version, create-release]
-    if: >-
-      needs.check-version.outputs.should_release == 'true'
-      && vars.WINGET_PUBLISH_ENABLED == 'true'
+    if: needs.check-version.outputs.should_release == 'true'
     runs-on: windows-latest
     continue-on-error: true
     environment:

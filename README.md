@@ -74,9 +74,17 @@ Run without installing:
 uvx blinter
 ```
 
-**Option 3: Standalone executable**
+**Option 3: winget (Windows)**
 
-If you prefer a standalone executable over pip or uv, use the one-line installer for your system.
+```cmd
+winget install BatchLang.Blinter
+```
+
+This installs the standalone executable from the Windows Package Manager. Update with `winget upgrade BatchLang.Blinter`.
+
+**Option 4: Standalone executable**
+
+If you prefer a standalone executable over pip, uv, or winget, use the one-line installer for your system.
 
 **Windows (Command Prompt)**:
 
@@ -126,6 +134,12 @@ curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs
 
 ```bash
 curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/uninstall_blinter.sh -o uninstall_blinter.sh && bash uninstall_blinter.sh; status=$?; rm -f uninstall_blinter.sh; (exit $status)
+```
+
+**winget installation:**
+
+```cmd
+winget uninstall BatchLang.Blinter
 ```
 
 **pip installation:**

@@ -4,8 +4,13 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ## [Unreleased]
 
+### Added
+
+- The README and Docs7 installation pages document `winget install BatchLang.Blinter`, `winget upgrade BatchLang.Blinter`, and `winget uninstall BatchLang.Blinter`
+
 ### Changed
 
+- The `publish-winget` job submits every new release to winget-pkgs. `scripts/publish_winget.py` writes the manifests locally, refuses to open a pull request unless they use schema 1.28.0 and match the release zips, then submits the validated directory
 - The Windows and Unix standalone install and uninstall commands in the README are single pasteable lines. The Windows scripts return to the directory that started them, so `del` removes the downloaded script. A failed Unix install keeps the installer's exit code. An LF-only Windows installer no longer deletes the other files in the folder it was started from
 - The installed package and the standalone executable resolve the version without the source-checkout parser. That parser lives in `_version_checkout.py`, which is excluded from the wheel and left out of the executable. A source checkout still reads `[project].version` from `pyproject.toml`
 - The Nuitka onefile nofollows unused `bz2`, `lzma`, `zstd`, `hashlib`, `decimal`, and `select` so those extensions and `libcrypto` are not unpacked at runtime

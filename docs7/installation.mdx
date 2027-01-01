@@ -1,9 +1,9 @@
 ---
 title: "Installation"
-description: "Install Blinter with pip, uv, or a standalone executable, and uninstall it."
+description: "Install Blinter with pip, uv, winget, or a standalone executable, and uninstall it."
 ---
 
-Blinter runs on Linux, macOS, and Windows. Use pip or uv when you already have Python. Use the standalone executable when you do not.
+Blinter runs on Linux, macOS, and Windows. Use pip or uv when you already have Python. On Windows you can also install with winget. Use the standalone executable when you do not.
 
 ## Prerequisites
 
@@ -27,6 +27,16 @@ Run it once without installing:
 ```bash
 uvx blinter
 ```
+
+## winget
+
+On Windows, install the standalone executable from the Windows Package Manager:
+
+```cmd
+winget install BatchLang.Blinter
+```
+
+Update an existing winget install with `winget upgrade BatchLang.Blinter`.
 
 ## Standalone executable
 
@@ -78,6 +88,12 @@ curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs
 
 ```bash
 curl -fL --proto =https https://raw.githubusercontent.com/BatchLang/Blinter/refs/heads/main/scripts/uninstall_blinter.sh -o uninstall_blinter.sh && bash uninstall_blinter.sh; status=$?; rm -f uninstall_blinter.sh; (exit $status)
+```
+
+**winget:**
+
+```cmd
+winget uninstall BatchLang.Blinter
 ```
 
 **pip:**

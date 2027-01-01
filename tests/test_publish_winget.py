@@ -11,24 +11,30 @@ from pytest_mock import MockerFixture
 from scripts.publish_github_release import release_archive_names
 from scripts import publish_winget as winget_module
 from scripts.publish_winget import (
+    MANIFEST_VERSION,
     PACKAGE_IDENTIFIER,
     download_wingetcreate,
     ensure_cla_signed,
+    generated_manifest_directory,
     installer_urls,
     manifest_directory,
-    open_package_pull_requests,
+    nested_installer_path,
     open_pull_requests,
-    package_in_winget_pkgs,
+    parse_manifest,
     publish_winget,
     release_notes_url,
     release_tag as winget_release_tag,
+    submit_command,
     update_command,
+    validate_manifests,
+    validate_with_winget,
     version_in_winget_pkgs,
 )
 
 _VERSION = "1.2.3"
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "CI.yml"
+_SHA256 = "A" * 64
 
 
 def _completed(
@@ -69,13 +75,157 @@ _WINGET_PR = (
 )
 
 
+def _schema_comment(manifest_type: str, version: str = MANIFEST_VERSION) -> str:
+    """Return the yaml-language-server schema comment for ``manifest_type``."""
+    return (
+        "# yaml-language-server: $schema="
+        f"https://aka.ms/winget-manifest.{manifest_type}.{version}.schema.json"
+    )
+
+
+def _version_manifest(version: str, **overrides: str) -> str:
+    """Return a version manifest, with optional field overrides."""
+    fields = {
+        "schema": _schema_comment("version"),
+        "PackageIdentifier": PACKAGE_IDENTIFIER,
+        "PackageVersion": version,
+        "DefaultLocale": "en-US",
+        "ManifestType": "version",
+        "ManifestVersion": MANIFEST_VERSION,
+        **overrides,
+    }
+    return (
+        f"{fields['schema']}\n\n"
+        f"PackageIdentifier: {fields['PackageIdentifier']}\n"
+        f"PackageVersion: {fields['PackageVersion']}\n"
+        f"DefaultLocale: {fields['DefaultLocale']}\n"
+        f"ManifestType: {fields['ManifestType']}\n"
+        f"ManifestVersion: {fields['ManifestVersion']}\n"
+    )
+
+
+def _installer_node(version: str, architecture: str, **overrides: str) -> str:
+    """Return one installer list item."""
+    url = dict(installer_urls(version))[architecture]
+    fields = {
+        "RelativeFilePath": nested_installer_path(version, architecture),
+        "PortableCommandAlias": "blinter",
+        "InstallerUrl": url,
+        "InstallerSha256": _SHA256,
+        **overrides,
+    }
+    return (
+        f"- Architecture: {architecture}\n"
+        "  NestedInstallerFiles:\n"
+        f"  - RelativeFilePath: {fields['RelativeFilePath']}\n"
+        f"    PortableCommandAlias: {fields['PortableCommandAlias']}\n"
+        f"  InstallerUrl: {fields['InstallerUrl']}\n"
+        f"  InstallerSha256: {fields['InstallerSha256']}\n"
+    )
+
+
+def _installer_manifest(
+    version: str,
+    *,
+    architectures: tuple[str, ...] = ("x64", "arm64"),
+    node_overrides: dict[str, dict[str, str]] | None = None,
+    **overrides: str,
+) -> str:
+    """Return an installer manifest, with optional field overrides."""
+    fields = {
+        "schema": _schema_comment("installer"),
+        "PackageIdentifier": PACKAGE_IDENTIFIER,
+        "PackageVersion": version,
+        "InstallerType": "zip",
+        "NestedInstallerType": "portable",
+        "ManifestType": "installer",
+        "ManifestVersion": MANIFEST_VERSION,
+        **overrides,
+    }
+    nodes = []
+    extras = node_overrides or {}
+    for architecture in architectures:
+        nodes.append(
+            _installer_node(version, architecture, **extras.get(architecture, {}))
+        )
+    return (
+        f"{fields['schema']}\n\n"
+        f"PackageIdentifier: {fields['PackageIdentifier']}\n"
+        f"PackageVersion: {fields['PackageVersion']}\n"
+        f"InstallerType: {fields['InstallerType']}\n"
+        f"NestedInstallerType: {fields['NestedInstallerType']}\n"
+        "Installers:\n"
+        f"{''.join(nodes)}"
+        f"ManifestType: {fields['ManifestType']}\n"
+        f"ManifestVersion: {fields['ManifestVersion']}\n"
+    )
+
+
+def _locale_manifest(version: str, **overrides: str) -> str:
+    """Return a default-locale manifest, with optional field overrides."""
+    fields = {
+        "schema": _schema_comment("defaultLocale"),
+        "PackageIdentifier": PACKAGE_IDENTIFIER,
+        "PackageVersion": version,
+        "PackageLocale": "en-US",
+        "Publisher": "BatchLang",
+        "PackageName": "Blinter",
+        "License": "AGPL-3.0-or-later",
+        "ReleaseNotesUrl": release_notes_url(version),
+        "ManifestType": "defaultLocale",
+        "ManifestVersion": MANIFEST_VERSION,
+        **overrides,
+    }
+    return (
+        f"{fields['schema']}\n\n"
+        f"PackageIdentifier: {fields['PackageIdentifier']}\n"
+        f"PackageVersion: {fields['PackageVersion']}\n"
+        f"PackageLocale: {fields['PackageLocale']}\n"
+        f"Publisher: {fields['Publisher']}\n"
+        f"PackageName: {fields['PackageName']}\n"
+        f"License: {fields['License']}\n"
+        f"ReleaseNotesUrl: {fields['ReleaseNotesUrl']}\n"
+        f"ManifestType: {fields['ManifestType']}\n"
+        f"ManifestVersion: {fields['ManifestVersion']}\n"
+    )
+
+
+def write_manifests(
+    directory: Path,
+    version: str = _VERSION,
+    *,
+    version_text: str | None = None,
+    installer_text: str | None = None,
+    locale_text: str | None = None,
+) -> Path:
+    """Write a nested wingetcreate-style manifest tree and return the version dir."""
+    manifest_dir = directory / "manifests" / "b" / "BatchLang" / "Blinter" / version
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    (manifest_dir / f"{PACKAGE_IDENTIFIER}.yaml").write_text(
+        version_text if version_text is not None else _version_manifest(version),
+        encoding="utf-8",
+    )
+    (manifest_dir / f"{PACKAGE_IDENTIFIER}.installer.yaml").write_text(
+        installer_text if installer_text is not None else _installer_manifest(version),
+        encoding="utf-8",
+    )
+    (manifest_dir / f"{PACKAGE_IDENTIFIER}.locale.en-US.yaml").write_text(
+        locale_text if locale_text is not None else _locale_manifest(version),
+        encoding="utf-8",
+    )
+    return manifest_dir
+
+
 class TestPublishWinget:
     """The winget-pkgs submission script and its workflow wiring."""
 
     @pytest.fixture(autouse=True)
-    def _winget_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Provide a fake token so no real credential is read."""
+    def _winget_environment(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
+        """Provide a fake token and keep tests off a real winget client."""
         monkeypatch.setenv("WINGET_CREATE_GITHUB_TOKEN", _WINGET_TOKEN)
+        mocker.patch("scripts.publish_winget.shutil.which", return_value=None)
 
     def test_installer_urls_match_release_asset_names(self) -> None:
         """Both Windows zips use the names the release publisher uploads."""
@@ -252,25 +402,209 @@ class TestPublishWinget:
         )
         int(winget_module.WINGETCREATE_SHA256, 16)
 
-    def test_update_command_submits_both_architectures(self) -> None:
-        """The command names both zips with architecture overrides and no token."""
-        command = update_command(
-            Path("wingetcreate.exe"), _VERSION, submit=True, out_dir=None
-        )
+    def test_update_command_writes_both_architectures(self, tmp_path: Path) -> None:
+        """The update writes manifests for both zips and never submits."""
+        command = update_command(Path("wingetcreate.exe"), _VERSION, out_dir=tmp_path)
         assert command[1:4] == ["update", PACKAGE_IDENTIFIER, "--version"]
-        assert "--submit" in command
-        assert "--out" not in command
+        assert "--submit" not in command
+        assert command[command.index("--out") + 1] == str(tmp_path)
         urls = command[command.index("--urls") + 1 :]
         assert [url.rsplit("|", maxsplit=1)[1] for url in urls] == ["x64", "arm64"]
         assert not any(_WINGET_TOKEN in part or "--token" in part for part in command)
 
-    def test_update_command_dry_run_writes_manifests(self, tmp_path: Path) -> None:
-        """A dry run writes to --out and never submits."""
-        command = update_command(
-            Path("wingetcreate.exe"), _VERSION, submit=False, out_dir=tmp_path
+    def test_submit_command_keeps_the_token_off_the_command_line(
+        self, tmp_path: Path
+    ) -> None:
+        """Submission names the manifest directory and never a token."""
+        command = submit_command(Path("wingetcreate.exe"), tmp_path)
+        assert command[1] == "submit"
+        assert command[2] == str(tmp_path)
+        assert "--no-open" in command
+        assert "--token" not in command
+
+    def test_parse_manifest_reads_schema_and_scalars(self) -> None:
+        """Comments, lists and blank values do not hide the required fields."""
+        schema, fields = parse_manifest(_version_manifest(_VERSION))
+        assert schema is not None and schema.endswith("version.1.28.0.schema.json")
+        assert fields["PackageVersion"] == _VERSION
+        quoted = 'PackageName: "Blinter"\nEmpty:\n'
+        _schema, quoted_fields = parse_manifest(quoted)
+        assert quoted_fields["PackageName"] == "Blinter"
+        assert "Empty" not in quoted_fields
+
+    def test_validate_manifests_accepts_the_published_shape(
+        self, tmp_path: Path
+    ) -> None:
+        """A complete 1.28.0 tree for this version passes."""
+        validate_manifests(write_manifests(tmp_path), _VERSION)
+
+    def test_generated_manifest_directory_finds_the_nested_tree(
+        self, tmp_path: Path
+    ) -> None:
+        """wingetcreate's nested output directory is the one that is submitted."""
+        expected = write_manifests(tmp_path)
+        assert generated_manifest_directory(tmp_path, _VERSION) == expected.resolve()
+
+    def test_generated_manifest_directory_requires_one_complete_tree(
+        self, tmp_path: Path
+    ) -> None:
+        """Zero or two complete trees are both submission errors."""
+        with pytest.raises(SystemExit, match="0 complete manifest directories"):
+            generated_manifest_directory(tmp_path, _VERSION)
+        write_manifests(tmp_path)
+        write_manifests(tmp_path / "other")
+        with pytest.raises(SystemExit, match="2 complete manifest directories"):
+            generated_manifest_directory(tmp_path, _VERSION)
+
+    def test_generated_manifest_directory_requires_the_version_folder(
+        self, tmp_path: Path
+    ) -> None:
+        """The directory name must be the version being published."""
+        write_manifests(tmp_path, "9.9.9")
+        with pytest.raises(SystemExit, match="does not end with version"):
+            generated_manifest_directory(tmp_path, _VERSION)
+
+    def test_validate_manifests_rejects_an_old_schema(self, tmp_path: Path) -> None:
+        """Schema 1.10.0 is the failure that blocked the first winget-pkgs PR."""
+        write_manifests(
+            tmp_path,
+            version_text=_version_manifest(
+                _VERSION,
+                schema=_schema_comment("version", "1.10.0"),
+                ManifestVersion="1.10.0",
+            ),
         )
-        assert "--submit" not in command
-        assert command[command.index("--out") + 1] == str(tmp_path)
+        with pytest.raises(SystemExit, match="ManifestVersion"):
+            validate_manifests(
+                generated_manifest_directory(tmp_path, _VERSION), _VERSION
+            )
+
+    def test_validate_manifests_rejects_a_wrong_schema_url(
+        self, tmp_path: Path
+    ) -> None:
+        """The $schema comment must name 1.28.0 even when ManifestVersion does."""
+        write_manifests(
+            tmp_path,
+            installer_text=_installer_manifest(
+                _VERSION, schema=_schema_comment("installer", "1.10.0")
+            ),
+        )
+        with pytest.raises(SystemExit, match=r"\$schema"):
+            validate_manifests(
+                generated_manifest_directory(tmp_path, _VERSION), _VERSION
+            )
+
+    def test_validate_manifests_rejects_the_wrong_package_version(
+        self, tmp_path: Path
+    ) -> None:
+        """PackageVersion must match the release being submitted."""
+        write_manifests(
+            tmp_path,
+            locale_text=_locale_manifest(_VERSION, PackageVersion="1.2.4"),
+        )
+        with pytest.raises(SystemExit, match="PackageVersion"):
+            validate_manifests(
+                generated_manifest_directory(tmp_path, _VERSION), _VERSION
+            )
+
+    def test_validate_manifests_rejects_a_missing_architecture(
+        self, tmp_path: Path
+    ) -> None:
+        """Both Windows architectures have to be present."""
+        write_manifests(
+            tmp_path,
+            installer_text=_installer_manifest(_VERSION, architectures=("x64",)),
+        )
+        with pytest.raises(SystemExit, match="architectures"):
+            validate_manifests(
+                generated_manifest_directory(tmp_path, _VERSION), _VERSION
+            )
+
+    def test_validate_manifests_rejects_a_wrong_installer_url(
+        self, tmp_path: Path
+    ) -> None:
+        """Each InstallerUrl must be the GitHub release zip for that architecture."""
+        write_manifests(
+            tmp_path,
+            installer_text=_installer_manifest(
+                _VERSION,
+                node_overrides={
+                    "x64": {"InstallerUrl": "https://example.invalid/x64.zip"}
+                },
+            ),
+        )
+        with pytest.raises(SystemExit, match="InstallerUrl"):
+            validate_manifests(
+                generated_manifest_directory(tmp_path, _VERSION), _VERSION
+            )
+
+    def test_validate_manifests_rejects_a_bad_hash(self, tmp_path: Path) -> None:
+        """InstallerSha256 must be a 64-character hex digest."""
+        write_manifests(
+            tmp_path,
+            installer_text=_installer_manifest(
+                _VERSION, node_overrides={"arm64": {"InstallerSha256": "not-a-hash"}}
+            ),
+        )
+        with pytest.raises(SystemExit, match="InstallerSha256"):
+            validate_manifests(
+                generated_manifest_directory(tmp_path, _VERSION), _VERSION
+            )
+
+    def test_validate_manifests_rejects_unexpected_yaml(self, tmp_path: Path) -> None:
+        """A singleton or extra locale file is not the published package shape."""
+        manifest_dir = write_manifests(tmp_path)
+        (manifest_dir / "extra.yaml").write_text(
+            "PackageName: extra\n", encoding="utf-8"
+        )
+        with pytest.raises(SystemExit, match="contains"):
+            validate_manifests(manifest_dir, _VERSION)
+
+    def test_validate_manifests_rejects_an_unreadable_file(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
+        """A manifest that cannot be read stops validation."""
+        manifest_dir = write_manifests(tmp_path)
+        mocker.patch(
+            "pathlib.Path.read_text",
+            side_effect=OSError("denied"),
+        )
+        with pytest.raises(SystemExit, match="Could not read manifest"):
+            validate_manifests(manifest_dir, _VERSION)
+
+    def test_winget_validate_is_skipped_when_winget_is_missing(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        """A machine without the client still relies on the field checks."""
+        run = mocker.patch("scripts.publish_winget.subprocess.run")
+        validate_with_winget(tmp_path)
+        run.assert_not_called()
+
+    def test_winget_validate_runs_when_winget_is_installed(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        """The official validator is invoked against the generated directory."""
+        mocker.patch("scripts.publish_winget.shutil.which", return_value="winget")
+        run = mocker.patch(
+            "scripts.publish_winget.subprocess.run",
+            return_value=_completed(0),
+        )
+        validate_with_winget(tmp_path)
+        command = _argv(run.call_args)
+        assert command[:3] == ["winget", "validate", "--manifest"]
+        assert command[3] == str(tmp_path)
+
+    def test_winget_validate_failure_stops_the_run(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        """A rejected manifest is not submitted."""
+        mocker.patch("scripts.publish_winget.shutil.which", return_value="winget")
+        mocker.patch(
+            "scripts.publish_winget.subprocess.run",
+            return_value=_completed(1, stderr="Manifest validation failed"),
+        )
+        with pytest.raises(SystemExit, match="winget validate failed"):
+            validate_with_winget(tmp_path)
 
     def test_publish_requires_token(
         self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
@@ -292,43 +626,55 @@ class TestPublishWinget:
     def _router(self, mocker: MockerFixture, **overrides: Any) -> Any:
         """Patch ``subprocess.run`` to answer every ``gh`` and wingetcreate call.
 
-        Keyword overrides: ``package_exists``, ``version_exists``,
-        ``package_prs``, ``update_stdout``, ``update_code`` and ``pull_request``.
+        Keyword overrides: ``version_exists``, ``open_prs``, ``update_stdout``,
+        ``update_code``, ``submit_stdout``, ``submit_code``, ``pull_request``,
+        ``version_text``, ``installer_text`` and ``locale_text``.
         """
         options: dict[str, Any] = {
-            "package_exists": True,
             "version_exists": False,
-            "package_prs": "[]",
-            "update_stdout": "https://github.com/microsoft/winget-pkgs/pull/7\n",
+            "open_prs": "[]",
+            "update_stdout": "",
             "update_code": 0,
+            "submit_stdout": "https://github.com/microsoft/winget-pkgs/pull/7\n",
+            "submit_code": 0,
             "pull_request": '{"labels": [], "comments": []}',
+            "version_text": None,
+            "installer_text": None,
+            "locale_text": None,
             **overrides,
         }
-        package_exists: bool = options["package_exists"]
         version_exists: bool = options["version_exists"]
         mocker.patch("scripts.publish_winget.WINGETCREATE_SHA256", _WINGETCREATE_SHA256)
         mocker.patch("scripts.publish_winget._CLA_POLL_SECONDS", 0)
 
         def run(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+            completed = _completed(0)
             if command[:3] == ["gh", "release", "download"]:
                 target = Path(command[command.index("--dir") + 1])
                 (target / "wingetcreate.exe").write_bytes(_WINGETCREATE_BYTES)
-                return _completed(0)
-            if command[:2] == ["gh", "api"]:
-                exists = (
-                    version_exists if command[2].endswith("/1.2.3") else package_exists
-                )
-                return (
+            elif command[:2] == ["gh", "api"]:
+                exists = version_exists and command[2].endswith("/1.2.3")
+                completed = (
                     _completed(0, "[]") if exists else _completed(1, stderr="HTTP 404")
                 )
-            if command[:3] == ["gh", "pr", "list"]:
-                return _completed(0, options["package_prs"])
-            if command[:3] == ["gh", "pr", "view"]:
-                return _completed(0, options["pull_request"])
-            if command[:3] == ["gh", "pr", "comment"]:
-                return _completed(0)
-            assert command[1] == "update"
-            return _completed(options["update_code"], options["update_stdout"])
+            elif command[:3] == ["gh", "pr", "list"]:
+                completed = _completed(0, options["open_prs"])
+            elif command[:3] == ["gh", "pr", "view"]:
+                completed = _completed(0, options["pull_request"])
+            elif command[1] == "update":
+                if options["update_code"] == 0:
+                    write_manifests(
+                        Path(command[command.index("--out") + 1]),
+                        version_text=options["version_text"],
+                        installer_text=options["installer_text"],
+                        locale_text=options["locale_text"],
+                    )
+                completed = _completed(options["update_code"], options["update_stdout"])
+            elif command[1] == "submit":
+                completed = _completed(options["submit_code"], options["submit_stdout"])
+            elif command[:3] != ["gh", "pr", "comment"] and command[1] != "validate":
+                raise AssertionError(f"unexpected command: {command}")
+            return completed
 
         return mocker.patch("scripts.publish_winget.subprocess.run", side_effect=run)
 
@@ -343,13 +689,13 @@ class TestPublishWinget:
         """A merged version is never resubmitted."""
         spy = self._router(mocker, version_exists=True)
         publish_winget(_VERSION)
-        assert len(self._commands(spy)) == 2
+        assert len(self._commands(spy)) == 1
 
     def test_publish_skips_version_with_open_pull_request(
         self, mocker: MockerFixture
     ) -> None:
         """An open PR for the version blocks a duplicate submission."""
-        spy = self._router(mocker, package_prs=_WINGET_PR)
+        spy = self._router(mocker, open_prs=_WINGET_PR)
         publish_winget(_VERSION)
         assert not any(command[1] == "update" for command in self._commands(spy))
         assert not any(
@@ -357,41 +703,44 @@ class TestPublishWinget:
             for command in self._commands(spy)
         )
 
-    def test_publish_waits_while_the_first_pull_request_is_open(
-        self, mocker: MockerFixture
-    ) -> None:
-        """Before the package exists, a pending first PR means skip, not fail."""
-        spy = self._router(mocker, package_exists=False, package_prs=_WINGET_PR)
-        publish_winget(_VERSION)
-        assert len(self._commands(spy)) == 2
-
-    def test_publish_fails_when_the_package_was_never_submitted(
-        self, mocker: MockerFixture
-    ) -> None:
-        """With no package and no pending PR, the first submission is manual."""
-        self._router(mocker, package_exists=False)
-        with pytest.raises(SystemExit, match="wingetcreate new"):
-            publish_winget(_VERSION)
-
     def test_publish_submits_new_version(
         self, mocker: MockerFixture, tmp_path: Path
     ) -> None:
-        """A new version submits with the token in the environment only."""
+        """A new version is validated locally, then submitted with the token in env."""
         spy = self._router(mocker)
         publish_winget(_VERSION, out_dir=tmp_path)
         commands = self._commands(spy)
         update = next(command for command in commands if command[1] == "update")
-        assert "--submit" in update
+        submit = next(command for command in commands if command[1] == "submit")
+        assert "--submit" not in update
+        assert "--out" in update
+        assert Path(submit[2]).name == _VERSION
         assert not any(
             _WINGET_TOKEN in part for command in commands for part in command
         )
         env = next(
             call.kwargs["env"]
             for call in spy.call_args_list
-            if _argv(call)[1] == "update"
+            if _argv(call)[1] == "submit"
         )
         assert env["WINGET_CREATE_GITHUB_TOKEN"] == _WINGET_TOKEN
         assert commands[-1][:3] == ["gh", "pr", "view"]
+
+    def test_publish_does_not_submit_invalid_manifests(
+        self, mocker: MockerFixture
+    ) -> None:
+        """A generated manifest with the old schema never becomes a pull request."""
+        spy = self._router(
+            mocker,
+            version_text=_version_manifest(
+                _VERSION,
+                schema=_schema_comment("version", "1.10.0"),
+                ManifestVersion="1.10.0",
+            ),
+        )
+        with pytest.raises(SystemExit, match="failed validation"):
+            publish_winget(_VERSION)
+        assert not any(command[1] == "submit" for command in self._commands(spy))
 
     def test_publish_agrees_to_the_cla_when_the_bot_asks(
         self, mocker: MockerFixture
@@ -410,54 +759,40 @@ class TestPublishWinget:
     def test_publish_dry_run_never_touches_a_pull_request(
         self, mocker: MockerFixture, tmp_path: Path
     ) -> None:
-        """A dry run writes manifests and skips every pull request call."""
+        """A dry run writes and validates manifests and skips submission."""
         spy = self._router(mocker)
         publish_winget(_VERSION, dry_run=True, out_dir=tmp_path)
         commands = self._commands(spy)
         update = next(command for command in commands if command[1] == "update")
         assert "--submit" not in update
+        assert not any(command[1] == "submit" for command in commands)
         assert not any(command[:3] == ["gh", "pr", "view"] for command in commands)
+        generated_manifest_directory(tmp_path, _VERSION)
 
     def test_publish_without_pull_request_url_skips_the_cla_check(
         self, mocker: MockerFixture
     ) -> None:
         """A submission whose output has no PR link ends cleanly."""
-        spy = self._router(mocker, update_stdout="done\n")
+        spy = self._router(mocker, submit_stdout="done\n")
         publish_winget(_VERSION)
-        assert self._commands(spy)[-1][1] == "update"
+        assert self._commands(spy)[-1][1] == "submit"
 
-    def test_publish_failure_mentions_first_submission(
+    def test_publish_update_failure_reports_wingetcreate(
         self, mocker: MockerFixture
     ) -> None:
-        """A failing wingetcreate update explains the first-submission rule."""
-        self._router(mocker, update_stdout="package not found", update_code=1)
-        with pytest.raises(SystemExit, match="wingetcreate new"):
+        """A failing wingetcreate update stops before validation or submit."""
+        spy = self._router(mocker, update_stdout="package not found", update_code=1)
+        with pytest.raises(SystemExit, match="wingetcreate update failed"):
             publish_winget(_VERSION)
+        assert not any(command[1] == "submit" for command in self._commands(spy))
 
-    def test_package_lookup_uses_the_package_directory(
+    def test_publish_submit_failure_reports_wingetcreate(
         self, mocker: MockerFixture
     ) -> None:
-        """The package check looks at the directory above the version."""
-        run = mocker.patch(
-            "scripts.publish_winget.subprocess.run", return_value=_completed(0, "[]")
-        )
-        assert package_in_winget_pkgs(_WINGET_TOKEN) is True
-        assert _argv(run.call_args)[2].endswith("manifests/b/BatchLang/Blinter")
-
-    def test_package_pull_requests_match_any_version(
-        self, mocker: MockerFixture
-    ) -> None:
-        """A first-submission PR is found whatever version it adds."""
-        listing = (
-            '[{"title": "New version: BatchLang.Blinter version 1.1.74", "url": "u"},'
-            '{"title": "New version: BatchLang.Blinterx version 1.1.74", "url": "no"},'
-            '{"title": "New version: Other.Pkg version 1", "url": "other"}]'
-        )
-        mocker.patch(
-            "scripts.publish_winget.subprocess.run",
-            return_value=_completed(0, listing),
-        )
-        assert open_package_pull_requests(_WINGET_TOKEN) == ["u"]
+        """A failing wingetcreate submit is reported after validation passed."""
+        self._router(mocker, submit_stdout="denied", submit_code=1)
+        with pytest.raises(SystemExit, match="wingetcreate submit failed"):
+            publish_winget(_VERSION)
 
     @pytest.mark.parametrize(
         ("pull_request", "expected"),
@@ -630,15 +965,17 @@ class TestPublishWinget:
         winget_module.main(["--dry-run", "--out", str(tmp_path)])
         publish.assert_called_once_with(_VERSION, dry_run=True, out_dir=tmp_path)
 
-    def test_workflow_job_is_gated_and_keeps_token_out_of_the_command(self) -> None:
-        """The CI job follows create-release, is opt-in and never fails the release."""
+    def test_workflow_job_always_runs_on_release_and_keeps_token_out_of_the_command(
+        self,
+    ) -> None:
+        """The CI job follows create-release on every release and never fails it."""
         workflow = _WORKFLOW.read_text(encoding="utf-8")
         job = workflow.split("  publish-winget:", maxsplit=1)[1].split(
             "  publish-pypi:", maxsplit=1
         )[0]
         assert "needs: [check-version, create-release]" in job
         assert "should_release == 'true'" in job
-        assert "vars.WINGET_PUBLISH_ENABLED == 'true'" in job
+        assert "WINGET_PUBLISH_ENABLED" not in job
         assert "continue-on-error: true" in job
         assert "name: winget" in job
         assert "runs-on: windows-latest" in job
