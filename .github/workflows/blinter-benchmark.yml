@@ -121,7 +121,6 @@ jobs:
       contents: read
       actions: write
     needs: [bench-python, bench-exe]
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 

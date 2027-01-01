@@ -4,6 +4,10 @@ All notable changes to Blinter are documented in this file. Release tags follow 
 
 ## [Unreleased]
 
+### Changed
+
+- The Blinter benchmark workflow builds a report only after every python and exe matrix job succeeds
+
 ## [1.1.80] - 2027-01-01
 
 ### Added

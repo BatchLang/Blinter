@@ -576,8 +576,13 @@ def test_exe_job_uses_the_token_and_report_merges_artifacts() -> None:
     env = bench["env"]
     assert isinstance(env, dict)
     assert "github.token" in str(env.get("GITHUB_TOKEN"))
+    python_upload = _step_named(_job(document, "bench-python"), "Upload results")
+    exe_upload = _step_named(_job(document, "bench-exe"), "Upload results")
+    assert "cancelled" in str(python_upload["if"])
+    assert "cancelled" in str(exe_upload["if"])
     report_job = _job(document, "report")
-    assert "cancelled" in str(report_job["if"])
+    assert report_job["needs"] == ["bench-python", "bench-exe"]
+    assert "if" not in report_job
     build = _step_named(report_job, "Build report")
     assert "scripts/publish_benchmark_summary.py" in str(build["run"])
     download_with = _step_named(report_job, "Download results")["with"]
